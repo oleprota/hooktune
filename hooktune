@@ -18,13 +18,35 @@ self=${BASH_SOURCE[0]}
 here=${self%/*}
 cfg=${HOME:-}/.config/hooktune
 
+# play only: on exit release the lock, and with HOOKTUNE_DEBUG=1 write one line (stderr + log)
+outcome=skipped:other; argv=("$@")
+finish() {
+  [ -z "${held:-}" ] || rmdir "$lock"
+  [ "${HOOKTUNE_DEBUG:-}" = 1 ] || return 0
+  local a=- h=- i l t=
+  for ((i = 0; i < ${#argv[@]}; i++)); do
+    case ${argv[i]} in --agent) a=${argv[i+1]:--} ;; --hook) h=${argv[i+1]:--} ;; esac
+  done
+  [ "$outcome" = played ] && t=$'\t'${take#"${dir%/*}"/}$'\t'vol=$v
+  l=$(printf '%s\t%s\t%s\t%s\t%s\t%s%s' "$(date +%Y-%m-%dT%H:%M:%S)" "$a" "$h" "${event:--}" \
+    "${keys[0]:-${name:--}}" "$outcome" "$t")
+  echo "$l" >&2
+  # shortcut: one rotated copy (log.1), checked per hook; fine at this size
+  { mkdir -p "$cfg"
+    sz=$(stat -c %s "$cfg/log" 2>/dev/null || stat -f %z "$cfg/log" 2>/dev/null)
+    [ "${sz:-0}" -gt 300000 ] && mv -f "$cfg/log" "$cfg/log.1"
+    echo "$l" >> "$cfg/log"; } 2>/dev/null
+  return 0
+}
+[ "$1" = play ] && trap finish EXIT
+
 # silencing first, before the config is read: off file, then unexpired mute
 if [ "$1" = play ]; then
-  [ -e "$cfg/off" ] && exit 0
+  [ -e "$cfg/off" ] && { outcome=skipped:off; exit 0; }
   if [ -e "$cfg/muted" ]; then
     read -r until < "$cfg/muted"
     # date is external but only runs while a mute file exists; junk content counts as expired
-    [[ $until =~ ^[0-9]+$ ]] && [ "$until" -gt "$(date +%s)" ] && exit 0
+    [[ $until =~ ^[0-9]+$ ]] && [ "$until" -gt "$(date +%s)" ] && { outcome=skipped:muted; exit 0; }
     rm -f "$cfg/muted"
   fi
 fi
@@ -141,7 +163,7 @@ event=
 while read -r h e; do
   [ "$h" = "$hook" ] && { event=$e; break; }
 done < "$here/events.map"
-[ -n "$event" ] || [ "$cmd" = preview ] || exit 0
+[ -n "$event" ] || [ "$cmd" = preview ] || { outcome=skipped:no-event; exit 0; }
 
 # clock: sets now (ms); EPOCHREALTIME is bash 5, perl covers stock macOS bash 3.2
 now_ms() {
@@ -163,14 +185,14 @@ case $event in tool-*)
     # shortcut: concurrent stale takeovers can both proceed; harmless, one extra sound
     m=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null)
     now_ms
-    [ -n "$m" ] && [ $((now / 1000 - m)) -gt 5 ] || exit 0
+    [ -n "$m" ] && [ $((now / 1000 - m)) -gt 5 ] || { outcome=skipped:locked; exit 0; }
   fi
-  trap 'rmdir "$lock"' EXIT
+  held=1
   if [ -s "$state" ] && read -r spid sstart < "$state" && [ -n "$spid" ]; then
     psout=$(ps -o stat=,command= -p "$spid" 2>/dev/null)
-    case $psout in Z*) ;; *afplay*|*paplay*|*ffplay*|*aplay*) exit 0 ;; esac
+    case $psout in Z*) ;; *afplay*|*paplay*|*ffplay*|*aplay*) outcome=skipped:playing; exit 0 ;; esac
     now_ms
-    [ $((now - sstart)) -lt "$min_gap_ms" ] && exit 0
+    [ $((now - sstart)) -lt "$min_gap_ms" ] && { outcome=skipped:gap; exit 0; }
   fi
 esac
 
@@ -181,7 +203,7 @@ if [ -z "$player" ]; then
     command -v "$p" >/dev/null && { player=$p; break; }
   done
 fi
-[ -n "$player" ] || exit 0
+[ -n "$player" ] || { outcome=silent:no-player; exit 0; }
 case $player in
   afplay|ffplay) exts='wav|mp3|aiff' ;;
   paplay) exts='wav|aiff' ;;
@@ -193,7 +215,7 @@ dir=
 for d in "$cfg/packs/$pack" "$here/packs/$pack"; do
   [ -d "$d" ] && { dir=$d; break; }
 done
-[ -n "$dir" ] || [ "$cmd" = preview ] || exit 0
+[ -n "$dir" ] || [ "$cmd" = preview ] || { outcome=silent:no-pack; exit 0; }
 
 # lowercase by hand: bash 3.2 has no ${x,,}, and tr is not a builtin
 lower() {
@@ -215,7 +237,7 @@ case $event in tool-start|tool-end|tool-fail)
   # only plain names become folder names, so a tool name can't climb out of the pack
   if [[ $name =~ ^[a-z0-9_][a-z0-9._-]*$ && $name != *..* ]]; then
     short=$name; [[ $name == mcp__*__* ]] && { short=${name#mcp__}; short=${short#*__}; }
-    case ",$ignore_tools," in *",$name,"*|*",$short,"*) exit 0 ;; esac
+    case ",$ignore_tools," in *",$name,"*|*",$short,"*) outcome=skipped:ignored; exit 0 ;; esac
     if [[ $name == mcp__*__* ]]; then
       rest=${name#mcp__}; server=${rest%%__*}; tool=${rest#*__}
       keys=("mcp/$server/$tool" "mcp/$server" mcp)
@@ -255,10 +277,10 @@ take=
   cues[${#cues[@]}]=$dir/$event; cues[${#cues[@]}]=$dir
   for c in "${cues[@]}"; do
     pick "$c"; r=$?
-    [ $r -eq 2 ] && exit 0
+    [ $r -eq 2 ] && { outcome=silent:muted-cue; exit 0; }
     [ $r -eq 0 ] && break
   done
-  [ -n "$take" ] || exit 0
+  [ -n "$take" ] || { outcome=silent:no-cue; exit 0; }
   fi
 
 # volume: random pick from the list, as hundredths (0.7 -> 70)
@@ -295,6 +317,7 @@ fi
 
 # detached, under a watchdog: a timer kills the player after max_play_seconds;
 # the timer is killed when the player ends. state = "<player pid> <start ms>"
+outcome=played
 [ -n "${now:-}" ] || now_ms  # the guard may have read it already (saves a perl fork)
 mkdir -p "${state%/*}"
 : > "$state"
