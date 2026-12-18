@@ -113,3 +113,51 @@ play() { echo '{"tool_name":"Bash"}' | ht play --agent claude --hook "${1:-PreTo
   run ht play --agent claude --hook PreToolUse </dev/null
   [ "$status" -eq 0 ]; wait_played
 }
+
+# --- config file and HOOKTUNE_* env (#3) ---
+cfg() { mkdir -p "$HOME/.config/hooktune"; printf '%s\n' "$@" > "$HOME/.config/hooktune/config"; }
+played_vols() { sleep 0.5; awk '{print $NF}' "$PLAYLOG" | sort -u | tr '\n' ' '; }
+
+@test "config: volume from file; last line wins" {
+  fake_player afplay; pack tool-start 01.wav
+  cfg volume=0.2 volume=0.9
+  for i in $(seq 8); do play; done
+  [ "$(played_vols)" = "0.9 " ]
+}
+
+@test "config: split on first = only; quotes stripped" {
+  fake_player afplay
+  touch_files "$USERPACKS/a=b/tool-start" 01.wav
+  cfg 'pack="a=b"'
+  play; wait_played; grep -q '/a=b/tool-start/01.wav' "$PLAYLOG"
+  : > "$PLAYLOG"; pack tool-start 01.wav; cfg "volume='0.3'"
+  play; wait_played; grep -q ' 0.3$' "$PLAYLOG"
+}
+
+@test "env beats file" {
+  fake_player afplay; pack tool-start 01.wav
+  cfg volume=0.2
+  HOOKTUNE_VOLUME=0.8 play; wait_played; grep -q ' 0.8$' "$PLAYLOG"
+}
+
+@test "env selects pack and player" {
+  fake_player afplay; fake_player paplay
+  touch_files "$USERPACKS/other/tool-start" 01.wav
+  HOOKTUNE_PACK=other HOOKTUNE_PLAYER=paplay play; wait_played
+  grep -q '/other/tool-start/01.wav' "$PLAYLOG"; grep -q ' 45875$' "$PLAYLOG"
+}
+
+@test "empty or invalid values fall back to defaults and still play" {
+  fake_player afplay; pack tool-start 01.wav
+  for bad in '' abc '1.5' '0.7,' ',' '-1'; do
+    : > "$PLAYLOG"; cfg "volume=$bad" "pack=" "player=nope" "min_gap_ms=x"
+    run play; [ "$status" -eq 0 ]; [ -z "$output" ]
+    wait_played; [[ "$(cat "$PLAYLOG")" =~ \ (0.7|0.4)$ ]]
+  done
+  : > "$PLAYLOG"; HOOKTUNE_VOLUME= play; wait_played; [[ "$(cat "$PLAYLOG")" =~ \ (0.7|0.4)$ ]]
+}
+
+@test "no config file: defaults, still plays" {
+  fake_player afplay; pack tool-start 01.wav
+  play; wait_played; grep -q '/birdie/tool-start/01.wav' "$PLAYLOG"
+}

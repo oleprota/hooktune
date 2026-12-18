@@ -3,15 +3,45 @@
 [ "$1" = install ] || [ "$1" = uninstall ] || exec >/dev/null
 shopt -s extglob nullglob
 
-# defaults (config file and env overrides come later)
+# defaults; the config file and HOOKTUNE_* env override them
 pack=birdie
 volume=0.7,0.4
+min_gap_ms=250
+max_play_seconds=5
+mute_duration=1h
+ignore_tools=converse
+player=
 
 # shortcut: data dir is the script's own dir, symlinks not followed; revisit with install
 here=${BASH_SOURCE[0]%/*}
 cfg=${HOME:-}/.config/hooktune
 
 case $1 in install|uninstall) . "$here/hooks.sh"; exit ;; esac
+# config: last line wins, split on first =, matching quotes stripped; then env beats file
+if [ -r "$cfg/config" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      @(pack|volume|min_gap_ms|max_play_seconds|mute_duration|ignore_tools|player)=*)
+        v=${line#*=}
+        case $v in \"*\"|\'*\') v=${v:1:${#v}-2} ;; esac
+        printf -v "${line%%=*}" %s "$v" ;;
+    esac
+  done < "$cfg/config"
+fi
+for kv in pack:PACK volume:VOLUME min_gap_ms:MIN_GAP_MS max_play_seconds:MAX_PLAY_SECONDS \
+  mute_duration:MUTE_DURATION ignore_tools:IGNORE_TOOLS player:PLAYER; do
+  e=HOOKTUNE_${kv#*:}
+  [ -n "${!e+x}" ] && printf -v "${kv%:*}" %s "${!e}"
+done
+# an invalid or empty value takes its default
+[[ $pack =~ ^[A-Za-z0-9._=-]+$ && $pack != .* ]] || pack=birdie
+[[ $volume =~ ^(0(\.[0-9]+)?|1(\.0+)?)(,(0(\.[0-9]+)?|1(\.0+)?))*$ ]] || volume=0.7,0.4
+[[ $min_gap_ms =~ ^[0-9]+$ ]] || min_gap_ms=250
+[[ $max_play_seconds =~ ^[0-9]+$ && $max_play_seconds -gt 0 ]] || max_play_seconds=5
+case $mute_duration in 1h|2h|8h) ;; *) mute_duration=1h ;; esac
+[ -n "$ignore_tools" ] || ignore_tools=converse
+case $player in afplay|paplay|ffplay|aplay) ;; *) player= ;; esac
+
 [ "$1" = play ] || exit 0
 shift
 hook=
@@ -31,11 +61,13 @@ while read -r h e; do
 done < "$here/events.map"
 [ -n "$event" ] || exit 0
 
-# player: first one installed; exts = formats it can play
-player=
-for p in afplay paplay ffplay aplay; do
-  command -v "$p" >/dev/null && { player=$p; break; }
-done
+# player: configured one if installed, else first one installed; exts = formats it can play
+[ -n "$player" ] && ! command -v "$player" >/dev/null && player=
+if [ -z "$player" ]; then
+  for p in afplay paplay ffplay aplay; do
+    command -v "$p" >/dev/null && { player=$p; break; }
+  done
+fi
 [ -n "$player" ] || exit 0
 case $player in
   afplay|ffplay) exts='wav|mp3|aiff' ;;
