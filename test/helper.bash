@@ -6,7 +6,7 @@ setup_env() {
   mkdir -p "$HOME" "$TMPDIR" "$BATS_TEST_TMPDIR/bin"
   ln -s "$(command -v bash)" "$BATS_TEST_TMPDIR/bin/bash"
   ln -s "$(command -v env)" "$BATS_TEST_TMPDIR/bin/env"
-  for c in mkdir rmdir stat ps perl sleep date rm; do ln -s "$(command -v $c)" "$BATS_TEST_TMPDIR/bin/$c"; done
+  for c in mkdir rmdir stat ps perl sleep date rm mv; do ln -s "$(command -v $c)" "$BATS_TEST_TMPDIR/bin/$c"; done
   PLAYLOG="$BATS_TEST_TMPDIR/played"
   : > "$PLAYLOG"
   USERPACKS="$HOME/.config/hooktune/packs"
