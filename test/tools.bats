@@ -1,5 +1,5 @@
 load helper
-setup() { setup_env; fake_player afplay; }
+setup() { setup_env; fake_player afplay; export HOOKTUNE_MIN_GAP_MS=0; }
 
 pack() { touch_files "$USERPACKS/birdie/$1" "${@:2}"; }
 # tp <json> [hook]
