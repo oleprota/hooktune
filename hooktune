@@ -11,7 +11,7 @@ volume=0.7,0.4
 here=${BASH_SOURCE[0]%/*}
 cfg=${HOME:-}/.config/hooktune
 
-case $1 in install|uninstall) . "$here/install.sh"; exit ;; esac
+case $1 in install|uninstall) . "$here/hooks.sh"; exit ;; esac
 [ "$1" = play ] || exit 0
 shift
 hook=

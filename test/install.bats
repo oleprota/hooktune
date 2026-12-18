@@ -80,3 +80,14 @@ ours() { jq -r '[.hooks[][]?.hooks[]?.command | select(startswith("hooktune play
   hti uninstall
   jq -e '. == {}' "$S"
 }
+
+@test "invalid JSON: install and uninstall leave it untouched, exit non-zero" {
+  echo '{ not json' > "$S"
+  for m in install uninstall; do
+    run hti $m
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"not valid JSON"* ]]
+    [ "$(cat "$S")" = '{ not json' ]
+    [ ! -e "$S.hooktune-backup" ]
+  done
+}
