@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hooktune receiver. Bash 3.2, builtins only. Always exits 0, prints nothing.
+# Hooktune receiver. Bash 3.2, builtins only. `play` always exits 0, prints nothing; install/uninstall report.
 [ "$1" = install ] || [ "$1" = uninstall ] || exec >/dev/null
 shopt -s extglob nullglob
 

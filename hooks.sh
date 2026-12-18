@@ -40,6 +40,7 @@ edit() {
       printf '%s\n' "$new" > "$f"
     fi
     echo "$agent: hooks removed from $f"
+    echo "  undo: hooktune install"
   fi
 }
 

@@ -91,3 +91,15 @@ ours() { jq -r '[.hooks[][]?.hooks[]?.command | select(startswith("hooktune play
     [ ! -e "$S.hooktune-backup" ]
   done
 }
+
+@test "uninstall says how to undo" {
+  hti install >/dev/null
+  run hti uninstall
+  [[ "$output" == *"hooktune install"* ]]
+}
+
+@test "uninstall keeps a foreign command sharing a group with ours" {
+  jq '.hooks.Stop=[{hooks:[{type:"command",command:"hooktune play --agent claude --hook Stop"},{type:"command",command:"mine.sh"}]}]' "$S" > "$S.t" && mv "$S.t" "$S"
+  hti uninstall >/dev/null
+  jq -e '.hooks.Stop == [{"hooks":[{"type":"command","command":"mine.sh"}]}]' "$S"
+}
