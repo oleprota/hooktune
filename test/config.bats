@@ -32,6 +32,8 @@ setup() { setup_env; CFG="$HOME/.config/hooktune/config"; }
     run ht config $kv
     [ "$status" -ne 0 ]; [ -n "$output" ]
   done
+  run ht config ignore_tools $'a\nb=1'
+  [ "$status" -ne 0 ]
   run ht config volume ""
   [ "$status" -ne 0 ]
   [ ! -e "$CFG" ]
