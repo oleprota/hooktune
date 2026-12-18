@@ -89,3 +89,19 @@ inst() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"jq"* ]]
 }
+
+@test "the linked ~/.local/bin/hooktune finds packs and data files" {
+  inst
+  mkdir -p "$HOME/.config/hooktune"
+  run env PATH="$BATS_TEST_TMPDIR/bin:$BATS_TEST_TMPDIR/tools" "$HOME/.local/bin/hooktune" use birdie
+  [ "$status" -eq 0 ]
+  run env PATH="$BATS_TEST_TMPDIR/bin:$BATS_TEST_TMPDIR/tools" "$HOME/.local/bin/hooktune" uninstall
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"hooks removed"* ]]
+}
+
+@test "chirp with ffplay is windowless and exits on its own" {
+  rm "$BATS_TEST_TMPDIR/bin/afplay"; fake_player ffplay
+  inst
+  [[ "$(cat "$PLAYLOG")" == *"01_a.wav"* ]]
+}

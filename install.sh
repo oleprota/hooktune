@@ -18,7 +18,7 @@ fi
 
 # new shipped list: the script, its data files, every built-in pack file
 mkdir -p "$share" "$bin"
-new=$(mktemp)
+new=$(mktemp); trap 'rm -f "$new"; [ -z "${tmp:-}" ] || rm -rf "$tmp"' EXIT
 ( cd "$src" && { printf '%s\n' hooktune events.map tools.map hooks.sh; [ -d packs ] && find packs -type f; } | sort ) > "$new"
 
 # prune: on the old list, not on the new one
@@ -59,7 +59,14 @@ hooks=$("$share/hooktune" install)
 
 # one Birdie chirp
 chirp=$(find "$share/packs/birdie" -name '*.wav' 2>/dev/null | sort | head -n 1)
-[ -n "$player" ] && [ -n "$chirp" ] && "$player" "$chirp" >/dev/null 2>&1 || true
+if [ -n "$player" ] && [ -n "$chirp" ]; then
+  case $player in
+    ffplay) "$player" -nodisp -autoexit -volume 70 "$chirp" >/dev/null 2>&1 || true ;;
+    *) "$player" "$chirp" >/dev/null 2>&1 || true ;;
+  esac
+else
+  echo "no chirp played (no player or no Birdie pack found)"
+fi
 
 echo "undo everything: hooktune uninstall; rm -rf $share $bin/hooktune (config in $cfg is yours)"
 printf '%s\n' "$hooks"

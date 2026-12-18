@@ -12,8 +12,10 @@ mute_duration=1h
 ignore_tools=converse
 player=
 
-# shortcut: data dir is the script's own dir, symlinks not followed; revisit with install
-here=${BASH_SOURCE[0]%/*}
+# data dir is the script's own dir; a symlink (the installer's ~/.local/bin link) is followed one level
+self=${BASH_SOURCE[0]}
+[ -L "$self" ] && self=$(readlink "$self")
+here=${self%/*}
 cfg=${HOME:-}/.config/hooktune
 
 # silencing first, before the config is read: off file, then unexpired mute
