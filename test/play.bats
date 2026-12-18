@@ -206,8 +206,8 @@ played_vols() { sleep 0.5; awk '{print $NF}' "$PLAYLOG" | sort -u | tr '\n' ' ';
 @test "env selects pack and player" {
   fake_player afplay; fake_player paplay
   touch_files "$USERPACKS/other/tool-start" 01.wav
-  HOOKTUNE_PACK=other HOOKTUNE_PLAYER=paplay play; wait_played
-  grep -q '/other/tool-start/01.wav' "$PLAYLOG"; grep -q -E ' (45875|26214)$' "$PLAYLOG"
+  HOOKTUNE_PACK=other HOOKTUNE_PLAYER=paplay HOOKTUNE_VOLUME=0.7 play; wait_played
+  grep -q '/other/tool-start/01.wav' "$PLAYLOG"; grep -q ' 45875$' "$PLAYLOG"
 }
 
 @test "empty or invalid values fall back to defaults and still play" {
