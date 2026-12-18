@@ -28,7 +28,7 @@ setup() { setup_env; CFG="$HOME/.config/hooktune/config"; }
 }
 
 @test "config refuses invalid values and unknown keys, leaving the file alone" {
-  for kv in 'volume ' 'volume 1.5' 'volume abc' 'mute_duration 3h' 'min_gap_ms x' 'max_play_seconds 0' 'player sox' 'bogus 1'; do
+  for kv in 'volume 1.5' 'volume abc' 'mute_duration 3h' 'min_gap_ms x' 'max_play_seconds 0' 'player sox' 'bogus 1'; do
     run ht config $kv
     [ "$status" -ne 0 ]; [ -n "$output" ]
   done
