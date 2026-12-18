@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Hooktune receiver. Bash 3.2, builtins only (date/rm/mkdir for silencing). `play` always exits 0, prints nothing.
-exec >/dev/null
+# Hooktune receiver. Bash 3.2, builtins only (date/rm/mkdir for silencing). `play` always exits 0, prints nothing; install/uninstall report.
+[ "$1" = install ] || [ "$1" = uninstall ] || exec >/dev/null
 shopt -s extglob nullglob
 
 # defaults; the config file and HOOKTUNE_* env override them
@@ -27,6 +27,7 @@ if [ "$1" = play ]; then
   fi
 fi
 
+case $1 in install|uninstall) . "$here/hooks.sh"; exit ;; esac
 # config: last line wins, split on first =, matching quotes stripped; then env beats file
 if [ -r "$cfg/config" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
