@@ -99,8 +99,8 @@ case $event in tool-start|tool-end|tool-fail)
   done
   name=$(lower "$name"); ignore_tools=$(lower "$ignore_tools")
   # only plain names become folder names, so a tool name can't climb out of the pack
-  if [[ $name =~ ^[a-z0-9_][a-z0-9._-]*$ ]]; then
-    short=${name##mcp__*__}
+  if [[ $name =~ ^[a-z0-9_][a-z0-9._-]*$ && $name != *..* ]]; then
+    short=$name; [[ $name == mcp__*__* ]] && { short=${name#mcp__}; short=${short#*__}; }
     case ",$ignore_tools," in *",$name,"*|*",$short,"*) exit 0 ;; esac
     if [[ $name == mcp__*__* ]]; then
       rest=${name#mcp__}; server=${rest%%__*}; tool=${rest#*__}

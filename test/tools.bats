@@ -101,3 +101,16 @@ silent() { sleep 0.5; [ ! -s "$PLAYLOG" ]; }
   pack tool-start 01.wav; touch_files "$USERPACKS/birdie" 01.wav
   tp '{"tool_name":"../x"}'; played tool-start/01.wav
 }
+
+@test "dot segments in an MCP name cannot walk up the pack" {
+  pack tool-start 01.wav; touch_files "$USERPACKS/birdie" default.wav
+  tp '{"tool_name":"mcp__..__.."}'; played tool-start/01.wav
+}
+
+@test "ignore_tools matches the whole MCP tool part" {
+  pack tool-start 01.wav
+  export HOOKTUNE_IGNORE_TOOLS=a__b
+  tp '{"tool_name":"mcp__srv__a__b"}'; silent
+  export HOOKTUNE_IGNORE_TOOLS=b
+  tp '{"tool_name":"mcp__srv__a__b"}'; played tool-start/01.wav
+}
