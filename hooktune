@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Hooktune receiver. Bash 3.2, builtins only. Always exits 0, prints nothing.
+exec >/dev/null
+shopt -s extglob nullglob
+
+# defaults (config file and env overrides come later)
+pack=birdie
+volume=0.7,0.4
+
+# shortcut: data dir is the script's own dir, symlinks not followed; revisit with install
+here=${BASH_SOURCE[0]%/*}
+cfg=${HOME:-}/.config/hooktune
+
+[ "$1" = play ] || exit 0
+shift
+hook=
+while [ $# -gt 0 ]; do
+  case $1 in --hook) hook=$2 ;; esac
+  shift
+done
+
+# stdin is read only when piped; unused until tool cues
+payload=
+[ -t 0 ] || payload=$(</dev/stdin)
+
+# hook -> event
+event=
+while read -r h e; do
+  [ "$h" = "$hook" ] && { event=$e; break; }
+done < "$here/events.map"
+[ -n "$event" ] || exit 0
+
+# player: first one installed; exts = formats it can play
+player=
+for p in afplay paplay ffplay aplay; do
+  command -v "$p" >/dev/null && { player=$p; break; }
+done
+[ -n "$player" ] || exit 0
+case $player in
+  afplay|ffplay) exts='wav|mp3|aiff' ;;
+  paplay) exts='wav|aiff' ;;
+  *) exts='wav' ;;
+esac
+
+# pack: user packs first, then built-in
+dir=
+for d in "$cfg/packs/$pack" "$here/packs/$pack"; do
+  [ -d "$d" ] && { dir=$d; break; }
+done
+[ -n "$dir" ] || exit 0
+
+# pick <folder>: sets take to a random numbered take, else default; fails if none
+pick() {
+  local f n takes=() def=
+  for f in "$1"/*; do
+    n=${f##*/}
+    [ -f "$f" ] || continue
+    eval "case \$n in
+      00*) ;;
+      [0-9][0-9].@($exts)|[0-9][0-9]_*.@($exts)) takes[\${#takes[@]}]=\$f ;;
+      default.@($exts)) def=\$f ;;
+    esac"
+  done
+  if [ ${#takes[@]} -gt 0 ]; then take=${takes[RANDOM % ${#takes[@]}]}
+  elif [ -n "$def" ]; then take=$def
+  else return 1
+  fi
+}
+
+take=
+pick "$dir/$event" || pick "$dir" || exit 0
+
+# volume: random pick from the list, as hundredths (0.7 -> 70)
+IFS=, read -r -a vols <<< "$volume"
+v=${vols[RANDOM % ${#vols[@]}]}
+case $v in *.*) i=${v%%.*}; f=${v#*.}00 ;; *) i=$v; f=00 ;; esac
+pct=$((10#${i:-0} * 100 + 10#${f:0:2}))
+
+case $player in
+  afplay) args=(-v "$v") ;;
+  paplay) args=("--volume=$((pct * 65536 / 100))") ;;
+  ffplay) args=(-nodisp -autoexit -volume "$pct") ;;
+  *) args=() ;;
+esac
+
+# detached: the receiver never waits for the player
+( "$player" "${args[@]}" "$take" </dev/null >/dev/null 2>&1 & )
+exit 0

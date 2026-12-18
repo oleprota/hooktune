@@ -1,0 +1,12 @@
+# hook-name event  (Claude Code and Codex; identical)
+PreToolUse tool-start
+PostToolUse tool-end
+PostToolUseFailure tool-fail
+PermissionRequest permission
+PreCompact compact
+Stop stop
+SubagentStart subagent-start
+SubagentStop subagent-stop
+UserPromptSubmit prompt
+SessionStart session-start
+SessionEnd session-end
