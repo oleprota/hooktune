@@ -24,8 +24,8 @@ play() { echo '{"tool_name":"Bash"}' | ht play --agent claude --hook "${1:-PreTo
 
 @test "takes are picked at random; volume independently" {
   fake_player afplay
-  pack tool-start 01.wav 02_b.wav 03.wav
-  for i in $(seq 30); do play; done
+  pack stop 01.wav 02_b.wav 03.wav
+  for i in $(seq 30); do play Stop; done
   for i in $(seq 50); do [ "$(wc -l < "$PLAYLOG")" -ge 30 ] && break; sleep 0.1; done
   for t in 01.wav 02_b.wav 03.wav; do grep -q "$t" "$PLAYLOG"; done
   grep -q ' 0.7$' "$PLAYLOG"; grep -q ' 0.4$' "$PLAYLOG"
@@ -114,6 +114,69 @@ play() { echo '{"tool_name":"Bash"}' | ht play --agent claude --hook "${1:-PreTo
   [ "$status" -eq 0 ]; wait_played
 }
 
+# --- burst guard and watchdog ---
+fast() { sed -i.bak "s/^$1=.*/$1=$2/" "$HT"; }
+slow_player() { # logs, then plays for $1 seconds
+  printf '#!/usr/bin/env bash\necho "$3" >> "%s"\nsleep %s\n' "$PLAYLOG" "$1" > "$BATS_TEST_TMPDIR/bin/afplay"
+  chmod +x "$BATS_TEST_TMPDIR/bin/afplay"
+}
+plays() { wc -l < "$PLAYLOG" | tr -d ' '; }
+
+@test "24 simultaneous tool hooks make one sound" {
+  fake_player afplay; pack tool-start 01.wav
+  for i in $(seq 24); do play & done; wait
+  sleep 1; [ "$(plays)" -eq 1 ]
+}
+
+@test "tool hooks spaced beyond the gap all play" {
+  fake_player afplay; pack tool-start 01.wav
+  for i in 1 2 3; do play; sleep 0.4; done
+  sleep 0.5; [ "$(plays)" -eq 3 ]
+}
+
+@test "tool hooks 100 ms apart while playing: first only" {
+  slow_player 2; pack tool-start 01.wav
+  for i in 1 2 3; do play; sleep 0.1; done
+  sleep 0.5; [ "$(plays)" -eq 1 ]
+}
+
+@test "a tool hook plays again once the sound has ended" {
+  fake_player afplay; pack tool-start 01.wav
+  play; sleep 0.4; play; sleep 0.5; [ "$(plays)" -eq 2 ]
+}
+
+@test "permission during a tool sound plays too" {
+  slow_player 2; pack tool-start 01.wav; pack permission 01.wav
+  play; play PermissionRequest; play PreCompact
+  sleep 0.5; [ "$(plays)" -eq 2 ]   # no compact pack: silent
+}
+
+@test "stuck player is killed after max_play_seconds; the lock is gone" {
+  fast max_play_seconds 1
+  printf '#!/usr/bin/env bash\necho $$ > "%s/pid"\nsleep 3\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/bin/afplay"
+  chmod +x "$BATS_TEST_TMPDIR/bin/afplay"; pack tool-start 01.wav
+  play; sleep 0.3; kill -0 "$(cat "$BATS_TEST_TMPDIR/pid")"
+  sleep 1.5; ! kill -0 "$(cat "$BATS_TEST_TMPDIR/pid")" 2>/dev/null
+  [ ! -e "$TMPDIR/hooktune-$UID/lock" ]
+}
+
+@test "stale lock is taken over then removed; fresh lock skips" {
+  fake_player afplay; pack tool-start 01.wav
+  mkdir -p "$TMPDIR/hooktune-$UID/lock"
+  play; sleep 0.5; [ ! -s "$PLAYLOG" ]
+  touch -t 200001010000 "$TMPDIR/hooktune-$UID/lock"
+  play; wait_played
+  [ ! -e "$TMPDIR/hooktune-$UID/lock" ]
+}
+
+@test "bash 3.2 without EPOCHREALTIME: same results via perl" {
+  ln -sf /bin/bash "$BATS_TEST_TMPDIR/bin/bash"
+  [ -z "$(/bin/bash -c 'echo ${EPOCHREALTIME:-}')" ]
+  slow_player 2; pack tool-start 01.wav
+  for i in 1 2 3; do play; sleep 0.1; done
+  sleep 0.5; [ "$(plays)" -eq 1 ]
+}
+
 # --- config file and HOOKTUNE_* env (#3) ---
 cfg() { mkdir -p "$HOME/.config/hooktune"; printf '%s\n' "$@" > "$HOME/.config/hooktune/config"; }
 played_vols() { sleep 0.5; awk '{print $NF}' "$PLAYLOG" | sort -u | tr '\n' ' '; }
@@ -150,11 +213,11 @@ played_vols() { sleep 0.5; awk '{print $NF}' "$PLAYLOG" | sort -u | tr '\n' ' ';
 @test "empty or invalid values fall back to defaults and still play" {
   fake_player afplay; pack tool-start 01.wav
   for bad in '' abc '1.5' '0.7,' ',' '-1'; do
-    : > "$PLAYLOG"; cfg "volume=$bad" "pack=" "player=nope" "min_gap_ms=x"
+    sleep 0.3; : > "$PLAYLOG"; cfg "volume=$bad" "pack=" "player=nope" "min_gap_ms=x"
     run play; [ "$status" -eq 0 ]; [ -z "$output" ]
     wait_played; [[ "$(cat "$PLAYLOG")" =~ \ (0.7|0.4)$ ]]
   done
-  : > "$PLAYLOG"; HOOKTUNE_VOLUME= play; wait_played; [[ "$(cat "$PLAYLOG")" =~ \ (0.7|0.4)$ ]]
+  sleep 0.3; : > "$PLAYLOG"; HOOKTUNE_VOLUME= play; wait_played; [[ "$(cat "$PLAYLOG")" =~ \ (0.7|0.4)$ ]]
 }
 
 @test "no config file: defaults, still plays" {
