@@ -135,7 +135,7 @@ cx_setup() {
 @test "codex: install prints the /hooks trust step last; claude-only does not" {
   cx_setup
   run hti install
-  [[ "${lines[-1]}" == *"/hooks"* ]]
+  [[ "${lines[${#lines[@]}-1]}" == *"/hooks"* ]]
   [[ "$output" == *"trust"* ]]
   rm -rf "$HOME/.codex"
   run hti install
