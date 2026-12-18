@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hooktune receiver. Bash 3.2, builtins only. `play` always exits 0, prints nothing; install/uninstall report.
-[ "$1" = install ] || [ "$1" = uninstall ] || exec >/dev/null
+case $1 in install|uninstall|config|use) ;; *) exec >/dev/null ;; esac
 shopt -s extglob nullglob
 
 # defaults; the config file and HOOKTUNE_* env override them
@@ -33,14 +33,53 @@ for kv in pack:PACK volume:VOLUME min_gap_ms:MIN_GAP_MS max_play_seconds:MAX_PLA
   e=HOOKTUNE_${kv#*:}
   [ -n "${!e+x}" ] && printf -v "${kv%:*}" %s "${!e}"
 done
+# valid <key> <value>: the one rule for each setting, used by the receiver and by config
+valid() {
+  case $1 in
+    pack) [[ $2 =~ ^[A-Za-z0-9._=-]+$ && $2 != .* ]] ;;
+    volume) [[ $2 =~ ^(0(\.[0-9]+)?|1(\.0+)?)(,(0(\.[0-9]+)?|1(\.0+)?))*$ ]] ;;
+    min_gap_ms) [[ $2 =~ ^[0-9]+$ ]] ;;
+    max_play_seconds) [[ $2 =~ ^[0-9]+$ && $2 -gt 0 ]] ;;
+    mute_duration) case $2 in 1h|2h|8h) ;; *) false ;; esac ;;
+    ignore_tools) [ -n "$2" ] ;;
+    player) case $2 in afplay|paplay|ffplay|aplay) ;; *) false ;; esac ;;
+    *) false ;;
+  esac
+}
 # an invalid or empty value takes its default
-[[ $pack =~ ^[A-Za-z0-9._=-]+$ && $pack != .* ]] || pack=birdie
-[[ $volume =~ ^(0(\.[0-9]+)?|1(\.0+)?)(,(0(\.[0-9]+)?|1(\.0+)?))*$ ]] || volume=0.7,0.4
-[[ $min_gap_ms =~ ^[0-9]+$ ]] || min_gap_ms=250
-[[ $max_play_seconds =~ ^[0-9]+$ && $max_play_seconds -gt 0 ]] || max_play_seconds=5
-case $mute_duration in 1h|2h|8h) ;; *) mute_duration=1h ;; esac
-[ -n "$ignore_tools" ] || ignore_tools=converse
-case $player in afplay|paplay|ffplay|aplay) ;; *) player= ;; esac
+valid pack "$pack" || pack=birdie
+valid volume "$volume" || volume=0.7,0.4
+valid min_gap_ms "$min_gap_ms" || min_gap_ms=250
+valid max_play_seconds "$max_play_seconds" || max_play_seconds=5
+valid mute_duration "$mute_duration" || mute_duration=1h
+valid ignore_tools "$ignore_tools" || ignore_tools=converse
+valid player "$player" || player=
+
+# config <key> [value] / use <pack>: show or set one key, rest of the file untouched
+case $1 in
+  config|use)
+    if [ "$1" = use ]; then
+      [ $# -eq 2 ] || { echo "usage: hooktune use <pack>" >&2; exit 1; }
+      [ -d "$cfg/packs/$2" ] || [ -d "$here/packs/$2" ] || { echo "hooktune: no such pack: $2" >&2; exit 1; }
+      set -- config pack "$2"
+    fi
+    case $# in 2|3) ;; *) echo "usage: hooktune config <key> [value]" >&2; exit 1 ;; esac
+    case $2 in pack|volume|min_gap_ms|max_play_seconds|mute_duration|ignore_tools|player) ;;
+      *) echo "hooktune: unknown key: $2" >&2; exit 1 ;; esac
+    [ $# -eq 2 ] && { echo "${!2}"; exit 0; }
+    valid "$2" "$3" || { echo "hooktune: invalid value for $2: '$3'" >&2; exit 1; }
+    lines=(); at=-1
+    if [ -r "$cfg/config" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        lines[${#lines[@]}]=$line
+        case $line in "$2="*) at=$((${#lines[@]} - 1)) ;; esac
+      done < "$cfg/config"
+    fi
+    [ $at -ge 0 ] || at=${#lines[@]}
+    lines[at]="$2=$3"
+    mkdir -p "$cfg" && printf '%s\n' "${lines[@]}" > "$cfg/config" || exit 1
+    exit 0 ;;
+esac
 
 [ "$1" = play ] || exit 0
 shift
