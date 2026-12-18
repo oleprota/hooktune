@@ -41,3 +41,13 @@ setup() { setup_env; fake_player afplay; }
   printf '#!/usr/bin/env bash\n/bin/sleep 0.5\n' > "$BATS_TEST_TMPDIR/bin/afplay"
   SECONDS=0; ht preview >/dev/null; [ "$SECONDS" -ge 1 ]
 }
+
+@test "preview does not wait on stdin" {
+  touch_files "$USERPACKS/birdie/stop" 01.wav
+  SECONDS=0; ht preview < <(sleep 4) >/dev/null; [ "$SECONDS" -lt 3 ]
+}
+
+@test "preview says when the pack is not found" {
+  run ht preview nope
+  [ "$status" -eq 0 ]; [[ "$output" == *"no such pack: nope"* ]]
+}
