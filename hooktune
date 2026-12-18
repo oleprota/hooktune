@@ -148,7 +148,7 @@ esac
 
 # detached, under a watchdog: a timer kills the player after max_play_seconds;
 # the timer is killed when the player ends. state = "<player pid> <start ms>"
-now_ms
+[ -n "${now:-}" ] || now_ms  # the guard may have read it already (saves a perl fork)
 mkdir -p "${state%/*}"
 : > "$state"
 (
