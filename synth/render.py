@@ -46,14 +46,43 @@ def write(path, pcm):
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes())
 
-def render_birdie(out):
-    for cue, takes in RECIPE.items():
+def bleep(dur, f0, f1=None, wob=(0, 0), duty=.5):
+    """Robot square wave: glide f0->f1 (Hz), optional burble (rate Hz, depth Hz), hard-edged amplitude."""
+    n = int(dur * SR); t = np.arange(n) / SR
+    f = np.linspace(f0, f1 if f1 else f0, n) + wob[1] * np.sign(np.sin(2 * np.pi * wob[0] * t))
+    ph = np.cumsum(f) / SR % 1
+    return np.where(ph < duty, 1.0, -1.0) * np.minimum(1, np.minimum(t, dur - t) / .004)
+
+def chatter(dur, base, steps=8):
+    """Droid burble: a stream of short square blips at pseudo-random pitches around base."""
+    r = np.random.default_rng(int(base))
+    return seq(*[seq(bleep(dur / steps * .8, base * r.uniform(.6, 1.6)), gap(dur / steps * .2)) for _ in range(steps)])
+
+ROBOT = {
+  "tool-start": [("bleep",  lambda k: bleep(.1, 900*k, 1400*k)),
+                 ("blip2",  lambda k: seq(bleep(.06, 800*k), gap(.03), bleep(.08, 1200*k))),
+                 ("burble", lambda k: chatter(.2, 1000*k, 5))],
+  "tool-end":   [("boop",   lambda k: seq(bleep(.07, 1200*k), gap(.03), bleep(.07, 800*k))),
+                 ("down",   lambda k: bleep(.14, 1400*k, 700*k)),
+                 ("chirp",  lambda k: chatter(.18, 900*k, 4))],
+  "tool-fail":  [("buzz",   lambda k: seq(bleep(.3, 400*k, 200*k, (30, 40*k)), gap(.05), bleep(.4, 300*k, 120*k, (25, 30*k)))),
+                 ("sad",    lambda k: bleep(.7, 700*k, 150*k, (12, 60*k), duty=.3))],
+  "permission": [("alert",  lambda k: seq(bleep(.2, 1200*k), gap(.05), bleep(.2, 1600*k), gap(.05), bleep(.3, 1200*k, 1600*k, (14, 150*k)))),
+                 ("query",  lambda k: seq(chatter(.5, 1100*k, 6), gap(.05), bleep(.45, 900*k, 1800*k)))],
+  "compact":    [("whirr",  lambda k: bleep(1.4, 300*k, 1200*k, (9, 80*k), duty=.4)),
+                 ("burble", lambda k: chatter(1.5, 800*k, 14))],
+  "stop":       [("done",   lambda k: seq(bleep(.12, 800*k), gap(.04), bleep(.12, 1000*k), gap(.04), bleep(.4, 1300*k, 600*k, (10, 60*k)))),
+                 ("chat",   lambda k: seq(chatter(.5, 1000*k, 8), gap(.05), bleep(.35, 1200*k, 500*k)))],
+}
+
+def render(recipe, out):
+    for cue, takes in recipe.items():
         for i, (name, build) in enumerate(takes):
             for j, (suffix, k) in enumerate([("", 1), ("_low", LOW)]):
                 n = j * len(takes) + i + 1  # 01..0n normal, then the low twins
                 write(out / cue / f"{n:02d}_{name}{suffix}.wav", finish(build(k), PEAK_DB.get(cue, -9.0)))
 
-PACKS = {"birdie": render_birdie}
+PACKS = {"birdie": lambda out: render(RECIPE, out), "robot": lambda out: render(ROBOT, out)}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in PACKS:
