@@ -130,7 +130,7 @@ if [ "$cmd" = list ]; then
   exit 0
 fi
 
-# stdin is read only when piped; unused until tool cues
+# stdin is read only when piped
 payload=
 [ -t 0 ] || [ "$cmd" != play ] || payload=$(</dev/stdin)
 
@@ -193,9 +193,43 @@ for d in "$cfg/packs/$pack" "$here/packs/$pack"; do
 done
 [ -n "$dir" ] || [ "$cmd" = preview ] || exit 0
 
-# pick <folder>: sets take to a random numbered take, else default; fails if none
+# lowercase by hand: bash 3.2 has no ${x,,}, and tr is not a builtin
+lower() {
+  local p s=$1
+  for p in A:a B:b C:c D:d E:e F:f G:g H:h I:i J:j K:k L:l M:m N:n O:o P:p Q:q R:r S:s T:t U:u V:v W:w X:x Y:y Z:z; do
+    s=${s//${p%:*}/${p#*:}}
+  done
+  printf %s "$s"
+}
+
+# tool keys, for tool events only: tool name from tool_name, toolName or tool
+keys=()
+case $event in tool-start|tool-end|tool-fail)
+  name=
+  for k in tool_name toolName tool; do
+    [[ $payload =~ \"$k\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]] && { name=${BASH_REMATCH[1]}; break; }
+  done
+  name=$(lower "$name"); ignore_tools=$(lower "$ignore_tools")
+  # only plain names become folder names, so a tool name can't climb out of the pack
+  if [[ $name =~ ^[a-z0-9_][a-z0-9._-]*$ && $name != *..* ]]; then
+    short=$name; [[ $name == mcp__*__* ]] && { short=${name#mcp__}; short=${short#*__}; }
+    case ",$ignore_tools," in *",$name,"*|*",$short,"*) exit 0 ;; esac
+    if [[ $name == mcp__*__* ]]; then
+      rest=${name#mcp__}; server=${rest%%__*}; tool=${rest#*__}
+      keys=("mcp/$server/$tool" "mcp/$server" mcp)
+    else
+      keys=("$name")
+      while read -r t f; do
+        [ "$t" = "$name" ] && { keys[1]=$f; break; }
+      done < "$here/tools.map"
+    fi
+  fi ;;
+esac
+
+# pick <folder>: sets take to a random numbered take, else default; 1 = none, 2 = MUTE
 pick() {
   local f n takes=() def=
+  [ -f "$1/MUTE" ] && return 2
   for f in "$1"/*; do
     n=${f##*/}
     [ -f "$f" ] || continue
@@ -211,8 +245,19 @@ pick() {
   fi
 }
 
+# first folder with takes or a MUTE wins; MUTE means silence
 take=
-[ "$cmd" = preview ] || pick "$dir/$event" || pick "$dir" || exit 0
+  if [ "$cmd" != preview ]; then
+  cues=()
+  for k in ${keys[@]+"${keys[@]}"}; do cues[${#cues[@]}]=$dir/$event/$k; done
+  cues[${#cues[@]}]=$dir/$event; cues[${#cues[@]}]=$dir
+  for c in "${cues[@]}"; do
+    pick "$c"; r=$?
+    [ $r -eq 2 ] && exit 0
+    [ $r -eq 0 ] && break
+  done
+  [ -n "$take" ] || exit 0
+  fi
 
 # volume: random pick from the list, as hundredths (0.7 -> 70)
 IFS=, read -r -a vols <<< "$volume"
