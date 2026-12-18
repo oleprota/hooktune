@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""check <pack-folder>: verify audio guidelines (spec 4.5) with the stdlib only."""
+import array, math, struct, sys, wave
+from pathlib import Path
+
+root = Path(sys.argv[1])
+TOOL_SHORT = {"tool-start", "tool-end"}      # < 0.3 s; every other cue < 2 s
+REQUIRED = ["tool-start", "tool-end", "tool-fail", "permission", "compact", "stop"]
+PEAK, PERM_PEAK, TOL = -9.0, -5.0, 0.5       # dBFS
+errors, peaks = [], {}
+
+def err(f, msg): errors.append(f"{f.relative_to(root)}: {msg}")
+
+for cue in REQUIRED:
+    takes = sorted((root / cue).glob("[0-9][0-9]*.wav"))
+    if not takes: errors.append(f"{cue}: no numbered takes"); continue
+    if sum("_low" in t.stem for t in takes) * 2 != len(takes):
+        errors.append(f"{cue}: every take needs a _low twin")
+    for f in takes:
+        w = wave.open(str(f))
+        if (w.getnchannels(), w.getsampwidth(), w.getframerate()) not in [(1, 2, 44100), (1, 2, 48000)]:
+            err(f, "not 16-bit mono 44.1/48 kHz"); continue
+        s = array.array("h"); s.frombytes(w.readframes(w.getnframes()))
+        if struct.pack("=h", 1) != struct.pack("<h", 1): s.byteswap()
+        dur, pk = len(s) / w.getframerate(), max(map(abs, s), default=0)
+        if pk == 0: err(f, "silent"); continue
+        db = 20 * math.log10(pk / 32768)
+        if dur >= (0.3 if cue in TOOL_SHORT else 2): err(f, f"too long ({dur:.2f}s)")
+        want = PERM_PEAK if cue == "permission" else PEAK
+        if abs(db - want) > TOL: err(f, f"peak {db:.1f} dBFS, want {want}")
+        if abs(s[0]) > pk * 0.01 or abs(s[-1]) > pk * 0.01: err(f, "no fade at start/end")
+        peaks[f] = db
+
+print("\n".join(errors) or f"ok: {len(peaks)} takes")
+sys.exit(1 if errors else 0)
