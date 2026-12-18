@@ -16,6 +16,17 @@ player=
 here=${BASH_SOURCE[0]%/*}
 cfg=${HOME:-}/.config/hooktune
 
+# silencing first, before the config is read: off file, then unexpired mute
+if [ "$1" = play ]; then
+  [ -e "$cfg/off" ] && exit 0
+  if [ -e "$cfg/muted" ]; then
+    read -r until < "$cfg/muted"
+    # date is external but only runs while a mute file exists; junk content counts as expired
+    [[ $until =~ ^[0-9]+$ ]] && [ "$until" -gt "$(date +%s)" ] && exit 0
+    rm -f "$cfg/muted"
+  fi
+fi
+
 # config: last line wins, split on first =, matching quotes stripped; then env beats file
 if [ -r "$cfg/config" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
@@ -41,6 +52,15 @@ case $mute_duration in 1h|2h|8h) ;; *) mute_duration=1h ;; esac
 [ -n "$ignore_tools" ] || ignore_tools=converse
 case $player in afplay|paplay|ffplay|aplay) ;; *) player= ;; esac
 
+case $1 in
+  off) mkdir -p "$cfg"; : > "$cfg/off"; exit 0 ;;
+  on) rm -f "$cfg/off"; exit 0 ;;
+  unmute) rm -f "$cfg/muted"; exit 0 ;;
+  mute)
+    d=${2:-$mute_duration}
+    case $d in 1h|2h|8h) ;; *) echo "hooktune: mute takes 1h, 2h or 8h" >&2; exit 2 ;; esac
+    mkdir -p "$cfg"; echo $(( $(date +%s) + ${d%h} * 3600 )) > "$cfg/muted"; exit 0 ;;
+esac
 [ "$1" = play ] || exit 0
 shift
 hook=
