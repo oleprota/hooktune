@@ -61,6 +61,37 @@ while read -r h e; do
 done < "$here/events.map"
 [ -n "$event" ] || exit 0
 
+# clock: sets now (ms); EPOCHREALTIME is bash 5, perl covers stock macOS bash 3.2
+now_ms() {
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    local t=$EPOCHREALTIME f
+    f=${t#*[.,]}000
+    now=$((${t%%[.,]*} * 1000 + 10#${f:0:3}))
+  else
+    now=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
+  fi
+}
+
+# burst guard (tool events only): lock, then a player still playing, then min gap
+state=${TMPDIR:-/tmp}/hooktune-$UID/state
+case $event in tool-*)
+  lock=${state%/*}/lock
+  mkdir -p "${lock%/*}"
+  if ! mkdir "$lock" 2>/dev/null; then
+    # shortcut: concurrent stale takeovers can both proceed; harmless, one extra sound
+    m=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null)
+    now_ms
+    [ -n "$m" ] && [ $((now / 1000 - m)) -gt 5 ] || exit 0
+  fi
+  trap 'rmdir "$lock"' EXIT
+  if [ -s "$state" ] && read -r spid sstart < "$state" && [ -n "$spid" ]; then
+    psout=$(ps -o stat=,command= -p "$spid" 2>/dev/null)
+    case $psout in Z*) ;; *afplay*|*paplay*|*ffplay*|*aplay*) exit 0 ;; esac
+    now_ms
+    [ $((now - sstart)) -lt "$min_gap_ms" ] && exit 0
+  fi
+esac
+
 # player: configured one if installed, else first one installed; exts = formats it can play
 [ -n "$player" ] && ! command -v "$player" >/dev/null && player=
 if [ -z "$player" ]; then
@@ -116,6 +147,19 @@ case $player in
   *) args=() ;;
 esac
 
-# detached: the receiver never waits for the player
-( "$player" "${args[@]}" "$take" </dev/null >/dev/null 2>&1 & )
+# detached, under a watchdog: a timer kills the player after max_play_seconds;
+# the timer is killed when the player ends. state = "<player pid> <start ms>"
+[ -n "${now:-}" ] || now_ms  # the guard may have read it already (saves a perl fork)
+mkdir -p "${state%/*}"
+: > "$state"
+(
+  trap - EXIT
+  "$player" "${args[@]}" "$take" </dev/null >/dev/null 2>&1 & p=$!
+  echo "$p $now" > "$state"
+  ( sleep "$max_play_seconds" & s=$!; trap 'kill "$s"; exit' TERM; wait "$s"; kill "$p" ) &
+  t=$!
+  wait "$p"; kill "$t"
+) </dev/null >/dev/null 2>&1 &
+# the state names the player before the lock is released
+i=0; while [ ! -s "$state" ] && [ $((i += 1)) -lt 5000 ]; do :; done
 exit 0
