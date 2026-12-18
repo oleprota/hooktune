@@ -213,11 +213,11 @@ played_vols() { sleep 0.5; awk '{print $NF}' "$PLAYLOG" | sort -u | tr '\n' ' ';
 @test "empty or invalid values fall back to defaults and still play" {
   fake_player afplay; pack tool-start 01.wav
   for bad in '' abc '1.5' '0.7,' ',' '-1'; do
-    : > "$PLAYLOG"; cfg "volume=$bad" "pack=" "player=nope" "min_gap_ms=x"
+    sleep 0.3; : > "$PLAYLOG"; cfg "volume=$bad" "pack=" "player=nope" "min_gap_ms=x"
     run play; [ "$status" -eq 0 ]; [ -z "$output" ]
     wait_played; [[ "$(cat "$PLAYLOG")" =~ \ (0.7|0.4)$ ]]
   done
-  : > "$PLAYLOG"; HOOKTUNE_VOLUME= play; wait_played; [[ "$(cat "$PLAYLOG")" =~ \ (0.7|0.4)$ ]]
+  sleep 0.3; : > "$PLAYLOG"; HOOKTUNE_VOLUME= play; wait_played; [[ "$(cat "$PLAYLOG")" =~ \ (0.7|0.4)$ ]]
 }
 
 @test "no config file: defaults, still plays" {
