@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hooktune receiver. Bash 3.2, builtins only. `play` always exits 0, prints nothing; install/uninstall report.
-[ "$1" = install ] || [ "$1" = uninstall ] || exec >/dev/null
+[ "$1" = install ] || [ "$1" = uninstall ] || exec 3>&1 >/dev/null  # fd 3 = real stdout, for list/preview
 shopt -s extglob nullglob
 
 # defaults; the config file and HOOKTUNE_* env override them
@@ -42,24 +42,45 @@ case $mute_duration in 1h|2h|8h) ;; *) mute_duration=1h ;; esac
 [ -n "$ignore_tools" ] || ignore_tools=converse
 case $player in afplay|paplay|ffplay|aplay) ;; *) player= ;; esac
 
-[ "$1" = play ] || exit 0
+cmd=$1
+case $cmd in play|list|preview) ;; *) exit 0 ;; esac
 shift
-hook=
+hook=; arg=
 while [ $# -gt 0 ]; do
-  case $1 in --hook) hook=$2 ;; esac
+  case $1 in --hook) hook=$2 ;; *) [ -n "$arg" ] || arg=$1 ;; esac
   shift
 done
 
+if [ "$cmd" = list ]; then
+  # shortcut: pack.json read by regex, escaped quotes cut the value short; upgrade if packs need it
+  json() { [[ $(<"$2/pack.json") =~ \"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]] && info=$info${info:+: }${BASH_REMATCH[1]}; } 2>/dev/null
+  show() { # show <name> <dir> <tag>
+    local info= m=' '
+    [ "$1" = "$pack" ] && m='*'
+    [ -f "$2/pack.json" ] && { json name "$2"; json description "$2"; }
+    echo "$m $1 ($3)${info:+ - $info}" >&3
+  }
+  for d in "$cfg"/packs/*/; do
+    d=${d%/}; n=${d##*/}
+    [ -d "$here/packs/$n" ] && show "$n" "$d" 'yours, hides built-in' || show "$n" "$d" yours
+  done
+  for d in "$here"/packs/*/; do
+    d=${d%/}; n=${d##*/}
+    [ -d "$cfg/packs/$n" ] || show "$n" "$d" built-in
+  done
+  exit 0
+fi
+
 # stdin is read only when piped; unused until tool cues
 payload=
-[ -t 0 ] || payload=$(</dev/stdin)
+[ -t 0 ] || [ "$cmd" != play ] || payload=$(</dev/stdin)
 
 # hook -> event
 event=
 while read -r h e; do
   [ "$h" = "$hook" ] && { event=$e; break; }
 done < "$here/events.map"
-[ -n "$event" ] || exit 0
+[ -n "$event" ] || [ "$cmd" = preview ] || exit 0
 
 # clock: sets now (ms); EPOCHREALTIME is bash 5, perl covers stock macOS bash 3.2
 now_ms() {
@@ -111,7 +132,7 @@ dir=
 for d in "$cfg/packs/$pack" "$here/packs/$pack"; do
   [ -d "$d" ] && { dir=$d; break; }
 done
-[ -n "$dir" ] || exit 0
+[ -n "$dir" ] || [ "$cmd" = preview ] || exit 0
 
 # pick <folder>: sets take to a random numbered take, else default; fails if none
 pick() {
@@ -132,7 +153,7 @@ pick() {
 }
 
 take=
-pick "$dir/$event" || pick "$dir" || exit 0
+[ "$cmd" = preview ] || pick "$dir/$event" || pick "$dir" || exit 0
 
 # volume: random pick from the list, as hundredths (0.7 -> 70)
 IFS=, read -r -a vols <<< "$volume"
@@ -147,6 +168,25 @@ case $player in
   *) args=() ;;
 esac
 
+# preview <pack|folder>: play each cue (folder with takes) in turn, waiting for each
+if [ "$cmd" = preview ]; then
+  p=${arg:-$pack}
+  for d in "$cfg/packs/$p" "$here/packs/$p" "$p"; do
+    [ -d "$d" ] && { dir=${d%/}; break; }
+  done
+  [ -n "$dir" ] || { echo "no such pack: $p" >&3; exit 0; }
+  walk() {
+    local d
+    for d in "$1"/*/; do
+      d=${d%/}
+      pick "$d" && { echo "${d#$dir/}" >&3; "$player" "${args[@]}" "$take" </dev/null >/dev/null 2>&1 3>&-; }
+      walk "$d"
+    done
+  }
+  walk "$dir"
+  exit 0
+fi
+
 # detached, under a watchdog: a timer kills the player after max_play_seconds;
 # the timer is killed when the player ends. state = "<player pid> <start ms>"
 [ -n "${now:-}" ] || now_ms  # the guard may have read it already (saves a perl fork)
@@ -159,7 +199,7 @@ mkdir -p "${state%/*}"
   ( sleep "$max_play_seconds" & s=$!; trap 'kill "$s"; exit' TERM; wait "$s"; kill "$p" ) &
   t=$!
   wait "$p"; kill "$t"
-) </dev/null >/dev/null 2>&1 &
+) </dev/null >/dev/null 2>&1 3>&- &
 # the state names the player before the lock is released
 i=0; while [ ! -s "$state" ] && [ $((i += 1)) -lt 5000 ]; do :; done
 exit 0
