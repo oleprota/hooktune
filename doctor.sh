@@ -17,10 +17,13 @@ if [ -n "$player" ]; then echo "player: $player ok"; else echo "player: no playe
 while IFS= read -r line || [ -n "$line" ]; do
   case $line in @(pack|volume|min_gap_ms|max_play_seconds|mute_duration|ignore_tools|player)=*) k=${line%%=*}; v=${line#*=}
     case $v in \"*\"|\'*\') v=${v:1:${#v}-2} ;; esac
-    printf -v "bad_$k" %s "$v" ;; esac
+    printf -v "cfg_$k" %s "$v" ;; esac
 done < "$cfg/config" 2>/dev/null
-for k in pack volume min_gap_ms max_play_seconds mute_duration ignore_tools player; do
-  b=bad_$k
+for kv in pack:PACK volume:VOLUME min_gap_ms:MIN_GAP_MS max_play_seconds:MAX_PLAY_SECONDS \
+  mute_duration:MUTE_DURATION ignore_tools:IGNORE_TOOLS player:PLAYER; do
+  k=${kv%:*}; e=HOOKTUNE_${kv#*:}
+  [ -z "${!e+x}" ] || printf -v "cfg_$k" %s "${!e}"
+  b=cfg_$k
   [ -n "${!b+x}" ] && ! valid "$k" "${!b}" && echo "config: invalid $k=${!b} (the default is used); fix: hooktune config $k <value>"
 done
 
@@ -52,5 +55,6 @@ fi
 
 # test sound
 [ ! -e "$cfg/off" ] || echo "note: hooktune is off (hooktune on); the test sound is silent"
+[ ! -e "$cfg/muted" ] || echo "note: hooktune may be muted (hooktune unmute); the test sound is silent while it is"
 echo "test sound: playing"
 "$here/hooktune" play --agent doctor --hook Stop </dev/null

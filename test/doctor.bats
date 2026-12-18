@@ -82,3 +82,14 @@ setup() {
   run ht doctor
   [[ "$output" == *"pack"*"nope"*"not found"* ]]
 }
+
+@test "doctor reports invalid HOOKTUNE_* env values" {
+  HOOKTUNE_VOLUME=loud run ht doctor
+  [[ "$output" == *"volume=loud"* ]]
+}
+
+@test "doctor notes an active mute" {
+  echo $(( $(date +%s) + 3600 )) > "${CFG%/*}/muted"
+  run ht doctor
+  [[ "$output" == *"muted"* ]]
+}
