@@ -1,0 +1,8 @@
+{
+  "description": "my hooks",
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 ~/.codex/policy.py", "timeout": 30}]}
+    ]
+  }
+}

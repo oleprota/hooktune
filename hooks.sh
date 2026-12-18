@@ -47,4 +47,8 @@ edit() {
 found=
 # one line per supported agent: detect it, then edit its settings file
 [ -d "$HOME/.claude" ] && { found=1; edit claude "$HOME/.claude/settings.json" || exit 1; }
+codex=${CODEX_HOME:-$HOME/.codex}
+[ -d "$codex" ] && { found=1; edit codex "$codex/hooks.json" || exit 1; [ "$mode" = install ] && trust=1; }
 [ -n "$found" ] || echo "hooktune: no supported agent found"
+# Codex skips new hooks until the user trusts them
+[ -z "$trust" ] || printf '\n\033[1mLast step (Codex):\033[0m open Codex and run \033[1m/hooks\033[0m once to review and trust the new hooks. Until then Codex skips them.\n'
