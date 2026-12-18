@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Hooktune receiver. Bash 3.2, builtins only. `play` always exits 0, prints nothing; install/uninstall report.
-[ "$1" = install ] || [ "$1" = uninstall ] || exec 3>&1 >/dev/null  # fd 3 = real stdout, for list/preview
+# Hooktune receiver. Bash 3.2, builtins only (date/rm/mkdir for silencing). `play` always exits 0, prints nothing; install/uninstall report.
+[ "$1" = play ] && exec >/dev/null  # only play is silent; other commands print
 shopt -s extglob nullglob
 
 # defaults; the config file and HOOKTUNE_* env override them
@@ -15,6 +15,17 @@ player=
 # shortcut: data dir is the script's own dir, symlinks not followed; revisit with install
 here=${BASH_SOURCE[0]%/*}
 cfg=${HOME:-}/.config/hooktune
+
+# silencing first, before the config is read: off file, then unexpired mute
+if [ "$1" = play ]; then
+  [ -e "$cfg/off" ] && exit 0
+  if [ -e "$cfg/muted" ]; then
+    read -r until < "$cfg/muted"
+    # date is external but only runs while a mute file exists; junk content counts as expired
+    [[ $until =~ ^[0-9]+$ ]] && [ "$until" -gt "$(date +%s)" ] && exit 0
+    rm -f "$cfg/muted"
+  fi
+fi
 
 case $1 in install|uninstall) . "$here/hooks.sh"; exit ;; esac
 # config: last line wins, split on first =, matching quotes stripped; then env beats file
@@ -42,6 +53,15 @@ case $mute_duration in 1h|2h|8h) ;; *) mute_duration=1h ;; esac
 [ -n "$ignore_tools" ] || ignore_tools=converse
 case $player in afplay|paplay|ffplay|aplay) ;; *) player= ;; esac
 
+case $1 in
+  off) mkdir -p "$cfg"; : > "$cfg/off"; exit 0 ;;
+  on) rm -f "$cfg/off"; exit 0 ;;
+  unmute) rm -f "$cfg/muted"; exit 0 ;;
+  mute)
+    d=${2:-$mute_duration}
+    case $d in 1h|2h|8h) ;; *) echo "hooktune: mute takes 1h, 2h or 8h" >&2; exit 2 ;; esac
+    mkdir -p "$cfg"; echo $(( $(date +%s) + ${d%h} * 3600 )) > "$cfg/muted"; exit 0 ;;
+esac
 cmd=$1
 case $cmd in play|list|preview) ;; *) exit 0 ;; esac
 shift
@@ -58,7 +78,7 @@ if [ "$cmd" = list ]; then
     local info= m=' '
     [ "$1" = "$pack" ] && m='*'
     [ -f "$2/pack.json" ] && { json name "$2"; json description "$2"; }
-    echo "$m $1 ($3)${info:+ - $info}" >&3
+    echo "$m $1 ($3)${info:+ - $info}"
   }
   for d in "$cfg"/packs/*/; do
     d=${d%/}; n=${d##*/}
@@ -174,12 +194,12 @@ if [ "$cmd" = preview ]; then
   for d in "$cfg/packs/$p" "$here/packs/$p" "$p"; do
     [ -d "$d" ] && { dir=${d%/}; break; }
   done
-  [ -n "$dir" ] || { echo "no such pack: $p" >&3; exit 0; }
+  [ -n "$dir" ] || { echo "no such pack: $p"; exit 0; }
   walk() {
     local d
     for d in "$1"/*/; do
       d=${d%/}
-      pick "$d" && { echo "${d#$dir/}" >&3; "$player" "${args[@]}" "$take" </dev/null >/dev/null 2>&1 3>&-; }
+      pick "$d" && { echo "${d#$dir/}"; "$player" "${args[@]}" "$take" </dev/null >/dev/null 2>&1; }
       walk "$d"
     done
   }
@@ -199,7 +219,7 @@ mkdir -p "${state%/*}"
   ( sleep "$max_play_seconds" & s=$!; trap 'kill "$s"; exit' TERM; wait "$s"; kill "$p" ) &
   t=$!
   wait "$p"; kill "$t"
-) </dev/null >/dev/null 2>&1 3>&- &
+) </dev/null >/dev/null 2>&1 &
 # the state names the player before the lock is released
 i=0; while [ ! -s "$state" ] && [ $((i += 1)) -lt 5000 ]; do :; done
 exit 0
