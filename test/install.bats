@@ -1,5 +1,6 @@
 load helper
 setup() {
+  unset CODEX_HOME
   setup_env
   mkdir -p "$HOME/.claude"
   S="$HOME/.claude/settings.json"
@@ -102,4 +103,71 @@ ours() { jq -r '[.hooks[][]?.hooks[]?.command | select(startswith("hooktune play
   jq '.hooks.Stop=[{hooks:[{type:"command",command:"hooktune play --agent claude --hook Stop"},{type:"command",command:"mine.sh"}]}]' "$S" > "$S.t" && mv "$S.t" "$S"
   hti uninstall >/dev/null
   jq -e '.hooks.Stop == [{"hooks":[{"type":"command","command":"mine.sh"}]}]' "$S"
+}
+
+# --- Codex ---
+
+cx_setup() {
+  mkdir -p "$HOME/.codex"
+  C="$HOME/.codex/hooks.json"
+  cp "$ROOT/test/fixtures/codex-hooks.json" "$C"
+}
+
+@test "codex: install registers every hook with --agent codex, keeps others" {
+  cx_setup
+  hti install
+  [ "$(jq -r '[.hooks[][]?.hooks[]?.command | select(startswith("hooktune play --agent codex"))] | length' "$C")" -eq 11 ]
+  jq -e '.hooks.Stop[0].hooks[0].command == "hooktune play --agent codex --hook Stop" and .description == "my hooks" and .hooks.PreToolUse[0].hooks[0].timeout == 30' "$C"
+  [ "$(jq -S . "$C.hooktune-backup")" = "$(jq -S . "$ROOT/test/fixtures/codex-hooks.json")" ]
+}
+
+@test "codex: second install is a no-op; uninstall restores byte for byte" {
+  cx_setup
+  hti install
+  cp "$C" "$BATS_TEST_TMPDIR/after1"
+  hti install
+  cmp "$C" "$BATS_TEST_TMPDIR/after1"
+  hti uninstall
+  cmp "$C" "$ROOT/test/fixtures/codex-hooks.json"
+  [ ! -e "$C.hooktune-backup" ]
+}
+
+@test "codex: install prints the /hooks trust step last; claude-only does not" {
+  cx_setup
+  run hti install
+  [[ "${lines[${#lines[@]}-1]}" == *"/hooks"* ]]
+  [[ "$output" == *"trust"* ]]
+  rm -rf "$HOME/.codex"
+  run hti install
+  [[ "$output" != *"/hooks"* ]]
+}
+
+@test "no Codex: nothing is created, Claude still configured" {
+  run hti install
+  [ ! -e "$HOME/.codex" ]
+  [ "$(ours)" -eq 11 ]
+}
+
+@test "codex only: Claude is not created" {
+  rm -rf "$HOME/.claude"
+  cx_setup
+  hti install
+  [ ! -e "$HOME/.claude" ]
+  jq -e '.hooks.Stop' "$C"
+}
+
+@test "codex: CODEX_HOME is honored" {
+  export CODEX_HOME="$BATS_TEST_TMPDIR/cx"
+  mkdir -p "$CODEX_HOME"
+  hti install
+  jq -e '.hooks.Stop' "$CODEX_HOME/hooks.json"
+  [ ! -e "$HOME/.codex" ]
+}
+
+@test "codex: invalid JSON left untouched, exit non-zero" {
+  cx_setup
+  echo '{ no' > "$C"
+  run hti install
+  [ "$status" -ne 0 ]
+  [ "$(cat "$C")" = '{ no' ]
 }
