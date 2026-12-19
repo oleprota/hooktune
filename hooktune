@@ -256,10 +256,10 @@ case $event in tool-start|tool-end|tool-fail)
   fi ;;
 esac
 
-# pick <folder>: sets take to a random numbered take, else default; 1 = none, 2 = MUTE
-pick() {
-  local f n takes=() def=
-  [ -f "$1/MUTE" ] && return 2
+# takes_of <folder>: sets takes to its numbered takes, else its default, else nothing
+takes_of() {
+  local f n def=
+  takes=()
   for f in "$1"/*; do
     n=${f##*/}
     [ -f "$f" ] || continue
@@ -269,10 +269,15 @@ pick() {
       default.@($exts)) def=\$f ;;
     esac"
   done
-  if [ ${#takes[@]} -gt 0 ]; then take=${takes[RANDOM % ${#takes[@]}]}
-  elif [ -n "$def" ]; then take=$def
-  else return 1
-  fi
+  [ ${#takes[@]} -gt 0 ] || [ -z "$def" ] || takes=("$def")
+}
+
+# pick <folder>: sets take to one of its takes at random; 1 = none, 2 = MUTE
+pick() {
+  [ -f "$1/MUTE" ] && return 2
+  takes_of "$1"
+  [ ${#takes[@]} -gt 0 ] || return 1
+  take=${takes[RANDOM % ${#takes[@]}]}
 }
 
 # first folder with takes or a MUTE wins; MUTE means silence
@@ -302,21 +307,34 @@ case $player in
   *) args=() ;;
 esac
 
-# preview <pack|folder>: play each cue (folder with takes) in turn, waiting for each
+# preview <pack|folder>: every take of every cue, in order, under the cue name, waiting for each
 if [ "$cmd" = preview ]; then
   p=${arg:-$pack}
   for d in "$cfg/packs/$p" "$here/packs/$p" "$p"; do
     [ -d "$d" ] && { dir=${d%/}; break; }
   done
   [ -n "$dir" ] || { echo "no such pack: $p"; exit 0; }
+  play_all() {  # play_all <folder> <header>; a muted cue is skipped
+    local t
+    [ -f "$1/MUTE" ] && return
+    takes_of "$1"
+    [ ${#takes[@]} -gt 0 ] || return
+    echo "$2"
+    for t in "${takes[@]}"; do
+      echo "  ${t##*/}"
+      "$player" "${args[@]}" "$t" </dev/null >/dev/null 2>&1
+    done
+  }
   walk() {
     local d
     for d in "$1"/*/; do
       d=${d%/}
-      pick "$d" && { echo "${d#$dir/}"; "$player" "${args[@]}" "$take" </dev/null >/dev/null 2>&1; }
+      [ -d "$d" ] || continue
+      play_all "$d" "${d#$dir/}"
       walk "$d"
     done
   }
+  play_all "$dir" "(pack)"
   walk "$dir"
   exit 0
 fi
