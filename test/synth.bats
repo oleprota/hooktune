@@ -30,3 +30,16 @@ setup() {
   run "$PY" -I "$ROOT/synth/check" "$ROOT/packs/birdie"
   [ "$status" -eq 0 ]
 }
+
+@test "render robot writes WAVs that meet the audio guidelines" {
+  run "$ROOT/synth/render" robot "$BATS_TEST_TMPDIR/out"
+  [ "$status" -eq 0 ]
+  run "$PY" -I "$ROOT/synth/check" "$BATS_TEST_TMPDIR/out"
+  [ "$status" -eq 0 ]
+}
+
+@test "shipped packs/robot meets the audio guidelines" {
+  [ -d "$ROOT/packs/robot" ] || skip "packs/robot not committed yet"
+  run "$PY" -I "$ROOT/synth/check" "$ROOT/packs/robot"
+  [ "$status" -eq 0 ]
+}
