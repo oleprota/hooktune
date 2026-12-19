@@ -50,6 +50,14 @@ if [ "$1" = play ]; then
 fi
 
 case $1 in install|uninstall) . "$here/hooks.sh"; exit ;; esac
+# formats each player can play
+exts_for() {
+  case $1 in
+    afplay|ffplay) exts='wav|mp3|aiff' ;;
+    paplay) exts='wav|aiff' ;;
+    *) exts='wav' ;;
+  esac
+}
 # config: last line wins, split on first =, matching quotes stripped; then env beats file
 if [ -r "$cfg/config" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
@@ -87,6 +95,8 @@ valid max_play_seconds "$max_play_seconds" || max_play_seconds=5
 valid mute_duration "$mute_duration" || mute_duration=1h
 valid ignore_tools "$ignore_tools" || ignore_tools=converse
 valid player "$player" || player=
+
+[ "$1" = doctor ] && { . "$here/doctor.sh"; exit; }
 
 # config <key> [value] / use <pack>: show or set one key, rest of the file untouched
 case $1 in
@@ -202,11 +212,7 @@ if [ -z "$player" ]; then
   done
 fi
 [ -n "$player" ] || { outcome=silent:no-player; exit 0; }
-case $player in
-  afplay|ffplay) exts='wav|mp3|aiff' ;;
-  paplay) exts='wav|aiff' ;;
-  *) exts='wav' ;;
-esac
+exts_for "$player"
 
 # pack: user packs first, then built-in
 dir=
