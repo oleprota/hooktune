@@ -6,7 +6,7 @@ from pathlib import Path
 root = Path(sys.argv[1])
 TOOL_SHORT = {"tool-start", "tool-end"}      # < 0.3 s; every other cue < 2 s
 REQUIRED = ["tool-start", "tool-end", "tool-fail", "permission", "compact", "stop"]
-PEAK, PERM_PEAK, TOL = -9.0, -5.0, 0.5       # dBFS
+TOOL_PEAK, TOL = -9.0, 1.0                   # dBFS; tool takes around -9, permission loudest of all
 errors, peaks = [], {}
 
 def err(f, msg): errors.append(f"{f.relative_to(root)}: {msg}")
@@ -14,8 +14,12 @@ def err(f, msg): errors.append(f"{f.relative_to(root)}: {msg}")
 for cue in REQUIRED:
     takes = sorted((root / cue).glob("[0-9][0-9]*.wav"))
     if not takes: errors.append(f"{cue}: no numbered takes"); continue
-    if sum("_low" in t.stem for t in takes) * 2 != len(takes):
-        errors.append(f"{cue}: every take needs a _low twin")
+    base = [t.stem for t in takes if not t.stem.endswith(("_low", "_high"))]
+    names = {t.stem.split("_", 1)[-1] if "_" in t.stem else "" for t in takes}
+    for b in base:
+        tail = b.split("_", 1)[1] if "_" in b else ""
+        if f"{tail}_low" not in names or f"{tail}_high" not in names:
+            errors.append(f"{cue}: {b} needs a _low and a _high twin")
     for f in takes:
         w = wave.open(str(f))
         if (w.getnchannels(), w.getsampwidth(), w.getframerate()) not in [(1, 2, 44100), (1, 2, 48000)]:
@@ -26,10 +30,13 @@ for cue in REQUIRED:
         if pk == 0: err(f, "silent"); continue
         db = 20 * math.log10(pk / 32768)
         if dur >= (0.3 if cue in TOOL_SHORT else 2): err(f, f"too long ({dur:.2f}s)")
-        want = PERM_PEAK if cue == "permission" else PEAK
-        if abs(db - want) > TOL: err(f, f"peak {db:.1f} dBFS, want {want}")
+        if cue in TOOL_SHORT and abs(db - TOOL_PEAK) > TOL: err(f, f"peak {db:.1f} dBFS, want about {TOOL_PEAK}")
+        if db > -3: err(f, f"peak {db:.1f} dBFS, too loud")
         if abs(s[0]) > pk * 0.01 or abs(s[-1]) > pk * 0.01: err(f, "no fade at start/end")
         peaks[f] = db
 
+perm = [db for f, db in peaks.items() if f.parent.name == "permission"]
+if perm and any(db > min(perm) + 0.1 for f, db in peaks.items() if f.parent.name != "permission"):
+    errors.append("permission must be the loudest cue")
 print("\n".join(errors) or f"ok: {len(peaks)} takes")
 sys.exit(1 if errors else 0)

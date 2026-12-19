@@ -43,3 +43,11 @@ setup() {
   run "$PY" -I "$ROOT/synth/check" "$ROOT/packs/robot"
   [ "$status" -eq 0 ]
 }
+
+@test "check fails when a take has no _high twin" {
+  "$ROOT/synth/render" birdie "$BATS_TEST_TMPDIR/out" >/dev/null
+  rm "$BATS_TEST_TMPDIR/out/stop/"*_high.wav
+  run "$PY" -I "$ROOT/synth/check" "$BATS_TEST_TMPDIR/out"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"_high twin"* ]]
+}
