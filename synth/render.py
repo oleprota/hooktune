@@ -7,6 +7,8 @@ SR = 44100
 LOW = 2 ** (-5 / 12)   # five semitones down
 HIGH = 2 ** (3 / 12)   # three semitones up
 VARIANTS = [("", 1), ("_low", LOW), ("_high", HIGH)]  # every take gets both twins
+F_MIN, F_MAX = 80.0, 5700.0  # operating range for fundamentals (Hz); twins are pulled back inside it
+SEEN = []                    # every oscillator reports its frequency curve here, so render can check the range
 
 def gap(d): return np.zeros(int(d * SR))
 def seq(*p): return np.concatenate(p)
@@ -20,6 +22,7 @@ def chirp(dur, f0, f1, shape="lin", vib=0, vibr=0, amp=1.0, h2=0.15):
     f = {"lin": lambda: f0 + (f1 - f0) * t, "exp": lambda: f0 * (f1 / f0) ** t,
          "arch": lambda: f0 + (f1 - f0) * np.sin(np.pi * t)}[shape]()
     if vib: f = f + vib * np.sin(2 * np.pi * vibr * t * dur)
+    SEEN.append(f)
     ph = 2 * np.pi * np.cumsum(f) / SR
     env = np.minimum(1, t / 0.08) * np.exp(-2.2 * t) * np.minimum(1, (1 - t) / 0.15)
     return amp * env * (np.sin(ph) + h2 * np.sin(2 * ph))
@@ -82,7 +85,6 @@ RECIPE = {
 BIRDIE_DB = {"tool-start": db(.35), "tool-end": db(.32), "tool-fail": db(.35), "permission": db(.6),
              "compact": db(.45), "stop": db(.6)}  # levels from the approved recipe
 BIRDIE_DEFAULT = (B(lambda c: c(.06, 4000, 3400)), db(.3))  # pack-root default: one soft chip
-PEAK_DB = {"permission": -5.0}  # Robot: permission louder; everything else -9 dBFS
 
 def finish(y, db, fade=.008):
     y = y.copy(); n = int(fade * SR)
@@ -94,34 +96,57 @@ def write(path, pcm):
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes())
 
-def bleep(dur, f0, f1=None, wob=(0, 0), duty=.5):
-    """Robot square wave: glide f0->f1 (Hz), optional burble (rate Hz, depth Hz), hard-edged amplitude."""
-    n = int(dur * SR); t = np.arange(n) / SR
-    f = np.linspace(f0, f1 if f1 else f0, n) + wob[1] * np.sign(np.sin(2 * np.pi * wob[0] * t))
-    ph = np.cumsum(f) / SR % 1
-    return np.where(ph < duty, 1.0, -1.0) * np.minimum(1, np.minimum(t, dur - t) / .004)
+# --- Robot: Birdie's antithesis. Low, warm saw and square waves, short and soft: background, not alarm ---
+def osc(dur, f0, f1=None, wave="saw", shape="exp", wob=(0, 0), top=1500, amp=1.0, atk=.006, decay=3.0):
+    """Band-limited saw or square (harmonics only up to `top` Hz, so it stays warm, never buzzy),
+    gliding f0->f1 Hz, optional wobble (rate Hz, depth Hz), soft attack and exponential decay."""
+    f1 = f1 or f0
+    n = int(SR * dur); t = np.linspace(0, 1, n, endpoint=False)
+    f = f0 * (f1 / f0) ** t if shape == "exp" else f0 + (f1 - f0) * t
+    if wob[1]: f = f + wob[1] * np.sin(2 * np.pi * wob[0] * t * dur)
+    SEEN.append(f)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    hs = range(1, max(2, int(top / f.max()) + 1), 1 if wave == "saw" else 2)
+    y = sum(np.sin(h * ph) / h for h in hs)
+    env = np.minimum(1, t * dur / atk) * np.exp(-decay * t) * np.minimum(1, (1 - t) / .1)
+    return amp * env * y
 
-def chatter(dur, base, steps=8):
-    """Droid burble: a stream of short square blips at pseudo-random pitches around base."""
-    r = np.random.default_rng(int(base))
-    return seq(*[seq(bleep(dur / steps * .8, base * r.uniform(.6, 1.6)), gap(dur / steps * .2)) for _ in range(steps)])
+def R(build):
+    """Wrap a builder(o) where o is osc with every frequency (and wobble depth) scaled by k."""
+    def at(k):
+        o = lambda d, f0, f1=None, *a, wob=(0, 0), **kw: osc(d, f0 * k, f1 and f1 * k, *a, wob=(wob[0], wob[1] * k), **kw)
+        out = build(o)
+        return (pad(out[0]), out[1]) if isinstance(out, tuple) else pad(out)
+    return at
 
 ROBOT = {
-  "tool-start": [("bleep",  lambda k: bleep(.1, 900*k, 1400*k)),
-                 ("blip2",  lambda k: seq(bleep(.06, 800*k), gap(.03), bleep(.08, 1200*k))),
-                 ("burble", lambda k: chatter(.2, 1000*k, 5))],
-  "tool-end":   [("boop",   lambda k: seq(bleep(.07, 1200*k), gap(.03), bleep(.07, 800*k))),
-                 ("down",   lambda k: bleep(.14, 1400*k, 700*k)),
-                 ("chirp",  lambda k: chatter(.18, 900*k, 4))],
-  "tool-fail":  [("buzz",   lambda k: seq(bleep(.3, 400*k, 200*k, (30, 40*k)), gap(.05), bleep(.4, 300*k, 120*k, (25, 30*k)))),
-                 ("sad",    lambda k: bleep(.7, 700*k, 150*k, (12, 60*k), duty=.3))],
-  "permission": [("alert",  lambda k: seq(bleep(.2, 1200*k), gap(.05), bleep(.2, 1600*k), gap(.05), bleep(.3, 1200*k, 1600*k, (14, 150*k)))),
-                 ("query",  lambda k: seq(chatter(.5, 1100*k, 6), gap(.05), bleep(.45, 900*k, 1800*k)))],
-  "compact":    [("whirr",  lambda k: bleep(1.4, 300*k, 1200*k, (9, 80*k), duty=.4)),
-                 ("burble", lambda k: chatter(1.5, 800*k, 14))],
-  "stop":       [("done",   lambda k: seq(bleep(.12, 800*k), gap(.04), bleep(.12, 1000*k), gap(.04), bleep(.4, 1300*k, 600*k, (10, 60*k)))),
-                 ("chat",   lambda k: seq(chatter(.5, 1000*k, 8), gap(.05), bleep(.35, 1200*k, 500*k)))],
+  "tool-start": [("bloop_up",   R(lambda o: o(.12, 140, 220))),
+                 ("two_blips",  R(lambda o: seq(o(.05, 160, wave="square", decay=4), gap(.03), o(.06, 200, wave="square", decay=4)))),
+                 ("step_up",    R(lambda o: seq(o(.04, 130, wave="square", decay=5, amp=.8), gap(.015), o(.04, 150, wave="square", decay=5, amp=.9),
+                                                gap(.015), o(.05, 180, wave="square", decay=5))))],
+  "tool-end":   [("bloop_down", R(lambda o: o(.12, 220, 140))),
+                 ("blip_drop",  R(lambda o: seq(o(.05, 200, wave="square", decay=4), gap(.03), o(.07, 150, wave="square", decay=4, amp=.85)))),
+                 ("thunk",      R(lambda o: o(.09, 120, 90, wave="square", top=900, decay=6)))],
+  "tool-fail":  [("low_buzz",   R(lambda o: o(.35, 110, 85, wob=(7, 6), top=1000, decay=2.5))),
+                 ("uh_oh",      R(lambda o: seq(o(.12, 165, wave="square", decay=3), gap(.04), o(.18, 123, wave="square", decay=3))))],
+  "permission": [("beep_beep_boop", R(lambda o: seq(o(.11, 330, wave="square", decay=2), gap(.06), o(.11, 330, wave="square", decay=2),
+                                                   gap(.06), o(.22, 440, wave="square", decay=2))))],
+  "compact":    [("whirr",      R(lambda o: o(1.2, 90, 180, wob=(6, 10), top=1200, atk=.08, decay=1.5)))],
+  "stop":       [("settle",     R(lambda o: seq(o(.14, 262, wave="square", decay=3), gap(.04), o(.14, 196, wave="square", decay=3),
+                                                gap(.04), o(.35, 131, decay=2.5)))),
+                 ("hum_down",   R(lambda o: o(.5, 220, 110, top=1000, decay=2.5)))],
 }
+ROBOT_DB = {"tool-start": -9.0, "tool-end": -9.5, "tool-fail": -9.0, "permission": -5.0, "compact": -7.0, "stop": -6.0}
+ROBOT_DEFAULT = (R(lambda o: o(.06, 150, wave="square", decay=5)), -10.0)
+
+def fit(build, k):
+    """Build at pitch k; if any fundamental leaves [F_MIN, F_MAX], rebuild pulled back to the edge."""
+    SEEN.clear(); y = build(k)
+    lo = min(f.min() for f in SEEN); hi = max(f.max() for f in SEEN)
+    if hi > F_MAX: k *= F_MAX / hi
+    elif lo < F_MIN: k *= F_MIN / lo
+    else: return y
+    SEEN.clear(); return build(k)
 
 def render(recipe, out, peaks=None, default=None):
     peaks = peaks or {}
@@ -129,13 +154,13 @@ def render(recipe, out, peaks=None, default=None):
         for i, (name, build) in enumerate(takes):
             for j, (suffix, k) in enumerate(VARIANTS):
                 n = j * len(takes) + i + 1  # normals first, then the low twins, then the high twins
-                y = build(k)
-                y, level = y if isinstance(y, tuple) else (y, peaks.get(cue, PEAK_DB.get(cue, -9.0)))
+                y = fit(build, k)
+                y, level = y if isinstance(y, tuple) else (y, peaks.get(cue, -9.0))
                 write(out / cue / f"{n:02d}_{name}{suffix}.wav", finish(y, level))
     if default:
-        write(out / "default.wav", finish(default[0](1), default[1]))
+        write(out / "default.wav", finish(fit(default[0], 1), default[1]))
 
-PACKS = {"birdie": lambda out: render(RECIPE, out, BIRDIE_DB, BIRDIE_DEFAULT), "robot": lambda out: render(ROBOT, out)}
+PACKS = {"birdie": lambda out: render(RECIPE, out, BIRDIE_DB, BIRDIE_DEFAULT), "robot": lambda out: render(ROBOT, out, ROBOT_DB, ROBOT_DEFAULT)}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in PACKS:

@@ -51,3 +51,16 @@ setup() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"_high twin"* ]]
 }
+
+@test "every rendered take stays inside the frequency range" {
+  run "$PY" -I -c '
+import sys; sys.path.insert(0, sys.argv[1]); import render as r
+for recipe in (r.RECIPE, r.ROBOT):
+    for takes in recipe.values():
+        for _, b in takes:
+            for _, k in r.VARIANTS:
+                r.fit(b, k); f = [x for c in r.SEEN for x in (c.min(), c.max())]
+                assert r.F_MIN - 1 <= min(f) and max(f) <= r.F_MAX + 1, (min(f), max(f))
+' "$ROOT/synth"
+  [ "$status" -eq 0 ]
+}
