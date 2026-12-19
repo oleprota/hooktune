@@ -13,7 +13,7 @@ setup_env() {
   # script copy with a private built-in packs folder next to it
   SHARE="$BATS_TEST_TMPDIR/share"
   mkdir -p "$SHARE/packs"
-  cp "$ROOT/hooktune" "$ROOT/events.map" "$ROOT/tools.map" "$ROOT/hooks.sh" "$SHARE/"
+  cp "$ROOT/hooktune" "$ROOT/events.map" "$ROOT/tools.map" "$ROOT/hooks.sh" "$ROOT/doctor.sh" "$SHARE/"
   HT="$SHARE/hooktune"
 }
 
