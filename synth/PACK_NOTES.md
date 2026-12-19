@@ -9,3 +9,5 @@ Learned from the approved Birdie sounds (`recipes/birdie_recipe.py`, ported into
 - **Pad** each take: 10 ms of silence before, 50 ms after.
 - **Levels:** tool cues around −9 dBFS (`tool-end` a little softer than `tool-start`), `compact` ~−7, `permission` loudest (~−4.5), `stop` level with permission's call. Where a cue reuses another cue's material, keep the same gain, so it sounds like the same voice.
 - **Randomness** only with a fixed seed, re-created per take, so every pitch twin is the same song.
+- **Frequency range:** fundamentals stay within 80–5700 Hz (`F_MIN`, `F_MAX` in `render.py`). Twins that would leave the range are pulled back to its edge. Birdie's `_high` twins above ~5.7 kHz sounded too shrill.
+- **Robot is Birdie's antithesis:** low fundamentals (90–450 Hz), band-limited saw and square waves (harmonics only up to ~1–1.5 kHz, so they're warm, not buzzy), short soft envelopes. It's meant as comfortable background sound.
