@@ -3,8 +3,8 @@
 # HOOKTUNE_SRC=<dir> installs from a local checkout instead of downloading (used by tests).
 set -eu
 
-share=$HOME/.local/share/hooktune
-cfg=$HOME/.config/hooktune
+share=$HOME/.hooktune/app
+cfg=$HOME/.hooktune
 bin=$HOME/.local/bin
 
 command -v jq >/dev/null || { echo "hooktune: jq is required; install it (brew install jq, apt install jq) and run again" >&2; exit 1; }

@@ -1,7 +1,7 @@
 load helper
 # config/use may call mkdir, so run with the normal PATH
 ht() { "$HT" "$@"; }
-setup() { setup_env; CFG="$HOME/.config/hooktune/config"; }
+setup() { setup_env; CFG="$HOME/.hooktune/config"; }
 
 @test "config <key> shows the effective value, default when unset" {
   run ht config volume

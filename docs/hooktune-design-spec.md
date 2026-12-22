@@ -113,21 +113,23 @@ MCP tools follow VoiceMode's good idea of splitting the name. `mcp__{server}__{t
 
 ### 4.1 Layout
 
-```
-~/.local/share/hooktune/
-  hooktune                      the script (linked into ~/.local/bin)
-  packs/                        built-in packs, managed by install/update
-    birdie/
-    robot/
-  shipped                       list of files the last install shipped (section 8.1)
+Everything lives in one folder in your home, which only you can write to. The only file outside it is the `~/.local/bin/hooktune` link.
 
-~/.config/hooktune/
+```
+~/.hooktune/
   config                        settings (section 7)
   off                           kill switch, if present
   muted                         mute expiry, if muted
   log                           debug log, if HOOKTUNE_DEBUG=1
+  state/                        burst guard: lock and last-sound record (section 6)
   packs/                        your own packs, never touched by install/update
     birdie/                     same name as a built-in: hides it
+  app/                          managed by install/update
+    hooktune                    the script (linked into ~/.local/bin)
+    packs/                      built-in packs
+      birdie/
+      robot/
+    shipped                     list of files the last install shipped (section 8.1)
 ```
 
 A pack's folder:
@@ -156,7 +158,7 @@ birdie/
     default.wav
 ```
 
-The active pack is named by `pack=` in the config. Hooktune looks for it in `~/.config/hooktune/packs/` first, then in the built-in packs. So a pack of your own with a built-in's name hides the built-in.
+The active pack is named by `pack=` in the config. Hooktune looks for it in `~/.hooktune/packs/` first, then in the built-in packs. So a pack of your own with a built-in's name hides the built-in.
 
 ### 4.2 Lookup order
 
@@ -239,8 +241,8 @@ Planned for later: **Factory** (hydraulic thunks, metal clanks, pneumatic hisses
 
 `hooktune play` runs on every hook. In order:
 
-1. **Kill switch.** If `~/.config/hooktune/off` exists, exit immediately, before reading anything else. This is VoiceMode's "circuit breaker" sentinel file: the cheapest possible check, and it works even if the config is broken.
-2. **Mute check.** If `~/.config/hooktune/muted` exists and its expiry time hasn't passed, exit. If it has passed, remove the file and go on (section 7).
+1. **Kill switch.** If `~/.hooktune/off` exists, exit immediately, before reading anything else. This is VoiceMode's "circuit breaker" sentinel file: the cheapest possible check, and it works even if the config is broken.
+2. **Mute check.** If `~/.hooktune/muted` exists and its expiry time hasn't passed, exit. If it has passed, remove the file and go on (section 7).
 3. **Read input.** Read the hook's JSON from stdin, but only if stdin isn't a terminal, so the command can also be run by hand for testing. Take the tool name from `tool_name`, `toolName` or `tool`, whichever exists. Use `jq` if available, plain text matching otherwise.
 4. **Normalize** the hook to an event (section 3.1), and the tool name to its exact and family keys (section 3.2).
 5. **Ignore list.** Exit for tools that make their own sound, such as a voice agent's speaking tool. VoiceMode skips its own `converse` tool for this reason. The list is configurable (`ignore_tools`) and starts with `converse`.
@@ -253,7 +255,7 @@ Rules that apply throughout:
 - **Always exit 0** and print nothing to stdout. Codex, Cursor and Copilot read a hook's stdout as JSON instructions, so stray output could be taken as a command. Errors go to the debug log, never to stdout.
 - **Never wait for the sound.** Some agents (Gemini CLI, for example) wait for every hook to finish before going on, so the receiver must return immediately.
 - **No network**, ever.
-- **Debug mode:** with `HOOKTUNE_DEBUG=1`, every decision is written to stderr, and every hook is appended to `~/.config/hooktune/log`, capped at a few hundred KB and rotated. One tab-separated line per hook: time, agent, hook, event, tool key, outcome (with a reason when not played), take, volume:
+- **Debug mode:** with `HOOKTUNE_DEBUG=1`, every decision is written to stderr, and every hook is appended to `~/.hooktune/log`, capped at a few hundred KB and rotated. One tab-separated line per hook: time, agent, hook, event, tool key, outcome (with a reason when not played), take, volume:
 
 ```
 2026-12-18T14:03:07.412  codex   PreToolUse  tool-start  shell  played          birdie/tool-start/shell/01_chirp.wav  vol=0.7
@@ -287,8 +289,8 @@ The guard is Hooktune's own design, first written and tested as a patch to Voice
 
 For tool events, the sound is **skipped** if:
 
-1. **another hook is deciding at that same moment.** A lock is taken with `mkdir`, which is atomic. The hook that creates the lock folder (`$TMPDIR/hooktune-$UID/lock`, falling back to `/tmp`) decides, and any hook that finds it already there skips. This is what collapses parallel tool calls into one sound.
-2. **a sound started by Hooktune is still playing.** The receiver records the player's process ID and start time in a state file next to the lock. Both are temporary, so a reboot clears them. A process counts as still playing only if it's alive, isn't a zombie (finished but not yet cleaned up), and is actually one of the known players. That last check protects against the system reusing the process ID for something else.
+1. **another hook is deciding at that same moment.** A lock is taken with `mkdir`, which is atomic. The hook that creates the lock folder (`~/.hooktune/state/lock`) decides, and any hook that finds it already there skips. This is what collapses parallel tool calls into one sound.
+2. **a sound started by Hooktune is still playing.** The receiver records the player's process ID and start time in a state file next to the lock. Both survive a reboot, which is harmless: an old lock is taken over (below) and an old record names a player that is no longer running. A process counts as still playing only if it's alive, isn't a zombie (finished but not yet cleaned up), and is actually one of the known players. That last check protects against the system reusing the process ID for something else.
 3. **the last sound started less than `min_gap_ms` ago** (default 250 ms).
 
 The checks run in that order, and the clock is read only once the first two have passed, so a skipped hook never pays for it.
@@ -317,7 +319,7 @@ Tests run with bats-core, using a fake player that records each call instead of 
 
 ## 7. Settings and commands
 
-Settings live in `~/.config/hooktune/config`, a plain `key=value` file. Each setting can be overridden by an environment variable (`HOOKTUNE_VOLUME`, `HOOKTUNE_MIN_GAP_MS` and so on). The defaults live in the script, not the file: install writes a config file only if there isn't one, and install and updates never change it afterwards. Only your own commands do: `hooktune use` and `hooktune config` change one key at a time and leave the rest of the file as it is. A setting added in a later version simply takes its default until you set it.
+Settings live in `~/.hooktune/config`, a plain `key=value` file. Each setting can be overridden by an environment variable (`HOOKTUNE_VOLUME`, `HOOKTUNE_MIN_GAP_MS` and so on). The defaults live in the script, not the file: install writes a config file only if there isn't one, and install and updates never change it afterwards. Only your own commands do: `hooktune use` and `hooktune config` change one key at a time and leave the rest of the file as it is. A setting added in a later version simply takes its default until you set it.
 
 When reading the file, follow VoiceMode's careful parsing:
 
@@ -364,7 +366,7 @@ The rules:
 **Silencing.** There are four ways, from broadest to narrowest:
 
 - `hooktune off`: everything, until `hooktune on`. This is the indefinite mute.
-- `hooktune mute`: everything, for `1h`, `2h` or `8h`, then sound comes back by itself. The expiry time is kept in `~/.config/hooktune/muted`, not in the config, which stays yours.
+- `hooktune mute`: everything, for `1h`, `2h` or `8h`, then sound comes back by itself. The expiry time is kept in `~/.hooktune/muted`, not in the config, which stays yours.
 - A `MUTE` file: one cue in one pack (section 4.4).
 - `ignore_tools`: particular tools, in every pack.
 
@@ -396,8 +398,8 @@ curl -fsSL https://raw.githubusercontent.com/oleprota/hooktune/main/install.sh |
 
 The script:
 
-1. installs the `hooktune` script into `~/.local/share/hooktune` and links it into `~/.local/bin`;
-2. copies the built-in packs into `~/.local/share/hooktune/packs/` (see updates below), and writes `~/.config/hooktune/config` with Birdie as the active pack if there's no config yet;
+1. installs the `hooktune` script into `~/.hooktune/app` and links it into `~/.local/bin`;
+2. copies the built-in packs into `~/.hooktune/app/packs/` (see updates below), and writes `~/.hooktune/config` with Birdie as the active pack if there's no config yet;
 3. finds the player (section 5.1);
 4. runs `hooktune install`, which looks for each supported agent and registers hooks in each one it finds. This step needs `jq` to edit the agents' JSON settings safely; if `jq` is missing, it stops with a message saying how to install it (`brew install jq`, `apt install jq`);
 5. plays one Birdie chirp, so you know it works;
@@ -405,7 +407,7 @@ The script:
 
 To update, run the same command again.
 
-**Updates never wipe a folder.** They add new files and replace changed ones. To remove takes that were renamed or dropped upstream, install keeps a list of the files it shipped (`~/.local/share/hooktune/shipped`) and deletes only files that were on the old list and aren't on the new one. Anything else in the built-in packs, such as a `MUTE` file you added, stays. A shipped take you edited in place is replaced on update; to change a built-in pack, copy it into `~/.config/hooktune/packs/`, which install never touches. Install and updates never rewrite the config file (section 7).
+**Updates never wipe a folder.** They add new files and replace changed ones. To remove takes that were renamed or dropped upstream, install keeps a list of the files it shipped (`~/.hooktune/app/shipped`) and deletes only files that were on the old list and aren't on the new one. Anything else in the built-in packs, such as a `MUTE` file you added, stays. A shipped take you edited in place is replaced on update; to change a built-in pack, copy it into `~/.hooktune/packs/`, which install never touches. Install and updates never rewrite the config file (section 7).
 
 ### 8.2 Rules for changing an agent's config
 

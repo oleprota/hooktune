@@ -3,7 +3,7 @@ setup() {
   unset CODEX_HOME
   setup_env
   ln -s "$(command -v jq)" "$BATS_TEST_TMPDIR/bin/jq"
-  CFG="$HOME/.config/hooktune/config"
+  CFG="$HOME/.hooktune/config"
   mkdir -p "${CFG%/*}" "$HOME/.claude"
   fake_player paplay
   touch_files "$SHARE/packs/birdie/stop" default.wav

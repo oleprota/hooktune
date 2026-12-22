@@ -1,4 +1,4 @@
-# Shared bats setup: temp HOME/TMPDIR, a PATH holding only fake players, a pack builder.
+# Shared bats setup: temp HOME, a PATH holding only fake players, a pack builder.
 ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
 
 setup_env() {
@@ -9,7 +9,7 @@ setup_env() {
   for c in mkdir rmdir stat ps perl sleep date rm mv; do ln -s "$(command -v $c)" "$BATS_TEST_TMPDIR/bin/$c"; done
   PLAYLOG="$BATS_TEST_TMPDIR/played"
   : > "$PLAYLOG"
-  USERPACKS="$HOME/.config/hooktune/packs"
+  USERPACKS="$HOME/.hooktune/packs"
   # script copy with a private built-in packs folder next to it
   SHARE="$BATS_TEST_TMPDIR/share"
   mkdir -p "$SHARE/packs"

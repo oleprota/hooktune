@@ -9,13 +9,13 @@ Hooktune plays short sounds on your coding agent's hooks (tool start and end, pe
 curl -fsSL https://raw.githubusercontent.com/oleprota/hooktune/main/install.sh | sh
 ```
 
-Needs `jq` (`brew install jq` / `apt install jq`). No elevated permissions. It installs into `~/.local/share/hooktune`, links `~/.local/bin/hooktune` (put that on your `PATH`), writes `~/.config/hooktune/config` only if none exists, detects your player (`afplay`, `paplay`, `aplay` or `ffplay`), registers hooks for each agent it finds, and plays one chirp.
+Needs `jq` (`brew install jq` / `apt install jq`). No elevated permissions. It installs into `~/.hooktune/app`, links `~/.local/bin/hooktune` (put that on your `PATH`), writes `~/.hooktune/config` only if none exists, detects your player (`afplay`, `paplay`, `aplay` or `ffplay`), registers hooks for each agent it finds, and plays one chirp.
 
 Update: run the same command again. Updates add and replace shipped files and remove only files an older release shipped and the new one dropped. Your config, your own packs, and any `MUTE` files you added are never touched.
 
 **Codex:** open Codex and run `/hooks` once to review and trust the new hooks. Until then Codex skips them.
 
-Undo: `hooktune uninstall` (restores your agent settings), then `rm -rf ~/.local/share/hooktune ~/.local/bin/hooktune`.
+Undo: `hooktune uninstall` (restores your agent settings), then `rm -rf ~/.hooktune ~/.local/bin/hooktune` (this also deletes your config and own packs).
 
 ## Commands
 
@@ -29,11 +29,11 @@ Undo: `hooktune uninstall` (restores your agent settings), then `rm -rf ~/.local
 | `hooktune off` / `on` | Kill switch |
 | `hooktune mute [1h\|2h\|8h]` / `unmute` | Mute for a while |
 
-Settings (`~/.config/hooktune/config`, `key=value`; env `HOOKTUNE_<KEY>` overrides): `pack`, `volume` (list, one picked at random per sound), `min_gap_ms`, `max_play_seconds`, `mute_duration`, `ignore_tools`, `player`.
+Settings (`~/.hooktune/config`, `key=value`; env `HOOKTUNE_<KEY>` overrides): `pack`, `volume` (list, one picked at random per sound), `min_gap_ms`, `max_play_seconds`, `mute_duration`, `ignore_tools`, `player`.
 
 ## Packs
 
-Built-in packs live in the repo's `packs/`. Your own go in `~/.config/hooktune/packs/<name>/` (a pack with a built-in's name hides it). Layout:
+Built-in packs live in the repo's `packs/`. Your own go in `~/.hooktune/packs/<name>/` (a pack with a built-in's name hides it). Layout:
 
 ```
 mypack/

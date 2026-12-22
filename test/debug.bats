@@ -2,7 +2,7 @@ load helper
 setup() {
   setup_env; fake_player afplay; export HOOKTUNE_MIN_GAP_MS=0
   touch_files "$USERPACKS/birdie/tool-start/shell" 01.wav
-  LOG="$HOME/.config/hooktune/log"; ERR="$BATS_TEST_TMPDIR/err"
+  LOG="$HOME/.hooktune/log"; ERR="$BATS_TEST_TMPDIR/err"
 }
 
 # dbg <json> [hook]: one hook with debug on, stderr kept
@@ -45,13 +45,13 @@ field() { tail -n 1 "$LOG" | cut -f "$1"; }
   export HOOKTUNE_MIN_GAP_MS=100000
   dbg '{"tool_name":"Bash"}'; [ "$(field 6)" = played ]
   dbg '{"tool_name":"Bash"}'; [[ "$(field 6)" =~ ^skipped:(gap|playing)$ ]]
-  mkdir -p "$TMPDIR/hooktune-$UID/lock"
+  mkdir -p "$HOME/.hooktune/state/lock"
   dbg '{"tool_name":"Bash"}'; [ "$(field 6)" = skipped:locked ]
   [ "$(grep -c played "$LOG")" -eq 1 ]
 }
 
 @test "log is capped and rotated" {
-  mkdir -p "$HOME/.config/hooktune"
+  mkdir -p "$HOME/.hooktune"
   head -c 400000 /dev/zero | tr '\0' x > "$LOG"
   dbg '{"tool_name":"Bash"}'
   [ -s "$LOG.1" ]; [ "$(wc -c < "$LOG")" -lt 1000 ]

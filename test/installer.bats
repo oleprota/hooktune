@@ -11,7 +11,7 @@ setup() {
   touch_files "$SRC/packs/birdie/tool-end" 01_chip_chip.wav
   touch_files "$SRC/packs/birdie/compact" 01_warble.wav
   fake_player afplay
-  D="$HOME/.local/share/hooktune"
+  D="$HOME/.hooktune/app"
 }
 
 # PATH = fake players + symlinks to the tools the installer needs (so a real afplay can't leak in)
@@ -30,8 +30,8 @@ inst() {
   for f in hooktune events.map tools.map hooks.sh packs/birdie/tool-start/01_a.wav shipped; do [ -e "$D/$f" ]; done
   [ -x "$D/hooktune" ]
   [ "$(readlink "$HOME/.local/bin/hooktune")" = "$D/hooktune" ]
-  grep -qx 'pack=birdie' "$HOME/.config/hooktune/config"
-  grep -qx 'player=afplay' "$HOME/.config/hooktune/config"
+  grep -qx 'pack=birdie' "$HOME/.hooktune/config"
+  grep -qx 'player=afplay' "$HOME/.hooktune/config"
   jq -e '.hooks.Stop' "$HOME/.claude/settings.json"
   [ "$(wc -l < "$PLAYLOG")" -eq 1 ]
   [[ "$(cat "$PLAYLOG")" == *"tool-end/01_chip_chip.wav"* ]]
@@ -43,22 +43,22 @@ inst() {
 @test "player detection saves the first installed one" {
   rm "$BATS_TEST_TMPDIR/bin/afplay"; fake_player aplay
   run inst
-  grep -qx 'player=aplay' "$HOME/.config/hooktune/config"
+  grep -qx 'player=aplay' "$HOME/.hooktune/config"
 }
 
 @test "re-run never rewrites an existing config" {
   inst
-  printf 'pack=robot\nvolume=0.5\n' > "$HOME/.config/hooktune/config"
+  printf 'pack=robot\nvolume=0.5\n' > "$HOME/.hooktune/config"
   run inst
   [ "$status" -eq 0 ]
-  [ "$(cat "$HOME/.config/hooktune/config")" = "$(printf 'pack=robot\nvolume=0.5')" ]
+  [ "$(cat "$HOME/.hooktune/config")" = "$(printf 'pack=robot\nvolume=0.5')" ]
   [ "$(jq '[.hooks[][].hooks[].command | select(startswith("hooktune play"))] | length' "$HOME/.claude/settings.json")" -eq 11 ]
 }
 
 @test "update prunes dropped shipped files only; MUTE and user packs survive" {
   inst
   touch "$D/packs/birdie/tool-start/MUTE" "$D/packs/birdie/tool-start/mine.wav"
-  mkdir -p "$HOME/.config/hooktune/packs/own"; touch "$HOME/.config/hooktune/packs/own/01.wav"
+  mkdir -p "$HOME/.hooktune/packs/own"; touch "$HOME/.hooktune/packs/own/01.wav"
   rm "$SRC/packs/birdie/tool-start/02_b.wav"; touch "$SRC/packs/birdie/tool-start/03_c.wav"
   run inst
   [ "$status" -eq 0 ]
@@ -67,7 +67,7 @@ inst() {
   [ -e "$D/packs/birdie/tool-start/01_a.wav" ]
   [ -e "$D/packs/birdie/tool-start/MUTE" ]
   [ -e "$D/packs/birdie/tool-start/mine.wav" ]
-  [ -e "$HOME/.config/hooktune/packs/own/01.wav" ]
+  [ -e "$HOME/.hooktune/packs/own/01.wav" ]
 }
 
 @test "update replaces a changed shipped file" {
@@ -95,7 +95,7 @@ inst() {
 
 @test "the linked ~/.local/bin/hooktune finds packs and data files" {
   inst
-  mkdir -p "$HOME/.config/hooktune"
+  mkdir -p "$HOME/.hooktune"
   run env PATH="$BATS_TEST_TMPDIR/bin:$BATS_TEST_TMPDIR/tools" "$HOME/.local/bin/hooktune" use birdie
   [ "$status" -eq 0 ]
   run env PATH="$BATS_TEST_TMPDIR/bin:$BATS_TEST_TMPDIR/tools" "$HOME/.local/bin/hooktune" uninstall

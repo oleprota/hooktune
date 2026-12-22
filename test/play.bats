@@ -157,16 +157,16 @@ plays() { wc -l < "$PLAYLOG" | tr -d ' '; }
   chmod +x "$BATS_TEST_TMPDIR/bin/afplay"; pack tool-start 01.wav
   play; sleep 0.3; kill -0 "$(cat "$BATS_TEST_TMPDIR/pid")"
   sleep 1.5; ! kill -0 "$(cat "$BATS_TEST_TMPDIR/pid")" 2>/dev/null
-  [ ! -e "$TMPDIR/hooktune-$UID/lock" ]
+  [ ! -e "$HOME/.hooktune/state/lock" ]
 }
 
 @test "stale lock is taken over then removed; fresh lock skips" {
   fake_player afplay; pack tool-start 01.wav
-  mkdir -p "$TMPDIR/hooktune-$UID/lock"
+  mkdir -p "$HOME/.hooktune/state/lock"
   play; sleep 0.5; [ ! -s "$PLAYLOG" ]
-  touch -t 200001010000 "$TMPDIR/hooktune-$UID/lock"
+  touch -t 200001010000 "$HOME/.hooktune/state/lock"
   play; wait_played
-  [ ! -e "$TMPDIR/hooktune-$UID/lock" ]
+  [ ! -e "$HOME/.hooktune/state/lock" ]
 }
 
 @test "bash 3.2 without EPOCHREALTIME: same results via perl" {
@@ -178,7 +178,7 @@ plays() { wc -l < "$PLAYLOG" | tr -d ' '; }
 }
 
 # --- config file and HOOKTUNE_* env (#3) ---
-cfg() { mkdir -p "$HOME/.config/hooktune"; printf '%s\n' "$@" > "$HOME/.config/hooktune/config"; }
+cfg() { mkdir -p "$HOME/.hooktune"; printf '%s\n' "$@" > "$HOME/.hooktune/config"; }
 played_vols() { sleep 0.5; awk '{print $NF}' "$PLAYLOG" | sort -u | tr '\n' ' '; }
 
 @test "config: volume from file; last line wins" {
@@ -223,15 +223,4 @@ played_vols() { sleep 0.5; awk '{print $NF}' "$PLAYLOG" | sort -u | tr '\n' ' ';
 @test "no config file: defaults, still plays" {
   fake_player afplay; pack tool-start 01.wav
   play; wait_played; grep -q '/birdie/tool-start/01.wav' "$PLAYLOG"
-}
-
-@test "state dir that is a symlink or not ours: guard skipped, sound still plays, nothing written through it" {
-  mkdir -p "$BATS_TEST_TMPDIR/elsewhere"
-  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$TMPDIR/hooktune-$UID"
-  fake_player afplay; export HOOKTUNE_MIN_GAP_MS=100000
-  touch_files "$USERPACKS/birdie/tool-start" 01.wav
-  for i in 1 2; do echo '{}' | ht play --agent claude --hook PreToolUse; done
-  sleep 0.5
-  [ "$(wc -l < "$PLAYLOG")" -eq 2 ]
-  [ -z "$(ls -A "$BATS_TEST_TMPDIR/elsewhere")" ]
 }

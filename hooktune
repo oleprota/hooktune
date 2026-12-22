@@ -16,7 +16,7 @@ player=
 self=${BASH_SOURCE[0]}
 [ -L "$self" ] && self=$(readlink "$self")
 here=${self%/*}
-cfg=${HOME:-}/.config/hooktune
+cfg=${HOME:-}/.hooktune
 
 # clock: sets now (ms); EPOCHREALTIME is bash 5, perl covers stock macOS bash 3.2
 now_ms() {
@@ -190,12 +190,8 @@ done < "$here/events.map"
 [ -n "$event" ] || [ "$cmd" = preview ] || { outcome=skipped:no-event; exit 0; }
 
 # burst guard (tool events only): lock, then a player still playing, then min gap
-state=${TMPDIR:-/tmp}/hooktune-$UID/state
-# a state dir that is a symlink or not ours (shared /tmp): skip the guard and the state file, silently
-unsafe=
-mkdir -p "${state%/*}" 2>/dev/null
-{ [ -L "${state%/*}" ] || [ ! -O "${state%/*}" ]; } && { unsafe=1; state=/dev/null; }
-[ -n "$unsafe" ] || case $event in tool-*)
+state=$cfg/state/state
+case $event in tool-*)
   lock=${state%/*}/lock
   mkdir -p "${lock%/*}"
   if ! mkdir "$lock" 2>/dev/null; then
@@ -361,5 +357,5 @@ mkdir -p "${state%/*}"
   wait "$p"; kill "$t"
 ) </dev/null >/dev/null 2>&1 &
 # the state names the player before the lock is released
-i=0; while [ -z "$unsafe" ] && [ ! -s "$state" ] && [ $((i += 1)) -lt 5000 ]; do :; done
+i=0; while [ ! -s "$state" ] && [ $((i += 1)) -lt 5000 ]; do :; done
 exit 0
