@@ -29,7 +29,7 @@ One sound file inside a cue; one take is picked at random each time the cue fire
 _Avoid_: Variant, sample
 
 **Twin**:
-A take re-pitched from another take: `_low` (−5 semitones) or `_high` (+3 semitones). It is numbered right after its original (`01_x`, `02_x_low`, `03_x_high`) and plays like any other take.
+A take re-pitched from another take: `_low` (−5 semitones) or `_high` (+3 semitones). It is numbered right after its original (`01_x`, `02_x_low`, `03_x_high`) unless one was cut, and plays like any other take.
 _Avoid_: Variant, copy
 
 **Default**:
