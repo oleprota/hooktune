@@ -32,3 +32,4 @@ Icon
 *.vsix
 ### Claude Code
 .claude/worktrees/
+__pycache__/

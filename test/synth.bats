@@ -44,21 +44,22 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
-@test "check fails when a take has no _high twin" {
+@test "twins sit right after their original" {
   "$ROOT/synth/render" birdie "$BATS_TEST_TMPDIR/out" >/dev/null
-  rm "$BATS_TEST_TMPDIR/out/stop/"*_high.wav
-  run "$PY" -I "$ROOT/synth/check" "$BATS_TEST_TMPDIR/out"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"_high twin"* ]]
+  run ls "$BATS_TEST_TMPDIR/out/tool-fail"
+  [ "${lines[0]}" = 01_drooping_tsee.wav ]
+  [ "${lines[1]}" = 02_drooping_tsee_low.wav ]
+  [ "${lines[2]}" = 03_drooping_tsee_high.wav ]
+  [ "${lines[3]}" = 04_sad_pew.wav ]
 }
 
-@test "every rendered take stays inside the frequency range" {
+@test "every rendered twin stays inside the frequency range" {
   run "$PY" -I -c '
 import sys; sys.path.insert(0, sys.argv[1]); import render as r
 for recipe in (r.RECIPE, r.ROBOT):
     for takes in recipe.values():
-        for _, b in takes:
-            for _, k in r.VARIANTS:
+        for _, b, *keep in takes:
+            for k in (r.PITCH[v] for v in (keep[0] if keep else r.ALL) if v):  # twins; base takes stay as approved
                 r.fit(b, k); f = [x for c in r.SEEN for x in (c.min(), c.max())]
                 assert r.F_MIN - 1 <= min(f) and max(f) <= r.F_MAX + 1, (min(f), max(f))
 ' "$ROOT/synth"

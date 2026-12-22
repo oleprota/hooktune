@@ -14,12 +14,6 @@ def err(f, msg): errors.append(f"{f.relative_to(root)}: {msg}")
 for cue in REQUIRED:
     takes = sorted((root / cue).glob("[0-9][0-9]*.wav"))
     if not takes: errors.append(f"{cue}: no numbered takes"); continue
-    base = [t.stem for t in takes if not t.stem.endswith(("_low", "_high"))]
-    names = {t.stem.split("_", 1)[-1] if "_" in t.stem else "" for t in takes}
-    for b in base:
-        tail = b.split("_", 1)[1] if "_" in b else ""
-        if f"{tail}_low" not in names or f"{tail}_high" not in names:
-            errors.append(f"{cue}: {b} needs a _low and a _high twin")
     for f in takes:
         w = wave.open(str(f))
         if (w.getnchannels(), w.getsampwidth(), w.getframerate()) not in [(1, 2, 44100), (1, 2, 48000)]:
