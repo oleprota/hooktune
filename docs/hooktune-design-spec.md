@@ -226,7 +226,7 @@ v1 ships two packs, so switching packs is real from day one:
 
 | Pack | Character |
 |---|---|
-| **Birdie** | Songbird chirps, tweets, a trill for permission and a warble for compacting. Each take also comes five semitones lower. |
+| **Birdie** | Songbird chirps, tweets, a trill for permission and a warble for compacting. Takes may have `_low` (−5 semitones) and `_high` (+3 semitones) twins, numbered right after their original; the ones that ship are curated by ear. |
 | **Robot** | Square-wave bleeps and burbling droid chatter. |
 
 Planned for later: **Factory** (hydraulic thunks, metal clanks, pneumatic hisses), **Retro** (8-bit coin, jump and power-down sounds), **Sci-fi** (soft interface blips and scanner sweeps with a short echo), **Mallet** (marimba and kalimba notes), **Water** (drops and bubbles), **Office** (typewriter keys and a bell).

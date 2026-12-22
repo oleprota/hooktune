@@ -8,6 +8,8 @@ setup() {
   mkdir -p "$SRC"
   cp "$ROOT/install.sh" "$ROOT/hooktune" "$ROOT/events.map" "$ROOT/tools.map" "$ROOT/hooks.sh" "$SRC/"
   touch_files "$SRC/packs/birdie/tool-start" 01_a.wav 02_b.wav
+  touch_files "$SRC/packs/birdie/tool-end" 01_chip_chip.wav
+  touch_files "$SRC/packs/birdie/compact" 01_warble.wav
   fake_player afplay
   D="$HOME/.local/share/hooktune"
 }
@@ -32,6 +34,7 @@ inst() {
   grep -qx 'player=afplay' "$HOME/.config/hooktune/config"
   jq -e '.hooks.Stop' "$HOME/.claude/settings.json"
   [ "$(wc -l < "$PLAYLOG")" -eq 1 ]
+  [[ "$(cat "$PLAYLOG")" == *"tool-end/01_chip_chip.wav"* ]]
   [[ "$output" == *"hooktune uninstall"* ]]
   # Codex trust step is last
   [[ "${lines[${#lines[@]}-1]}" == *"unless"* || "${lines[${#lines[@]}-1]}" == *"skips them"* ]]
@@ -103,5 +106,5 @@ inst() {
 @test "chirp with ffplay is windowless and exits on its own" {
   rm "$BATS_TEST_TMPDIR/bin/afplay"; fake_player ffplay
   inst
-  [[ "$(cat "$PLAYLOG")" == *"01_a.wav"* ]]
+  [[ "$(cat "$PLAYLOG")" == *"01_chip_chip.wav"* ]]
 }

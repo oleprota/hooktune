@@ -18,6 +18,17 @@ self=${BASH_SOURCE[0]}
 here=${self%/*}
 cfg=${HOME:-}/.config/hooktune
 
+# clock: sets now (ms); EPOCHREALTIME is bash 5, perl covers stock macOS bash 3.2
+now_ms() {
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    local t=$EPOCHREALTIME f
+    f=${t#*[.,]}000
+    now=$((${t%%[.,]*} * 1000 + 10#${f:0:3}))
+  else
+    now=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
+  fi
+}
+
 # play only: on exit release the lock, and with HOOKTUNE_DEBUG=1 write one line (stderr + log)
 outcome=skipped:other; argv=("$@")
 finish() {
@@ -28,7 +39,10 @@ finish() {
     case ${argv[i]} in --agent) a=${argv[i+1]:--} ;; --hook) h=${argv[i+1]:--} ;; esac
   done
   [ "$outcome" = played ] && t=$'\t'${take#"${dir%/*}"/}$'\t'vol=$v
-  l=$(printf '%s\t%s\t%s\t%s\t%s\t%s%s' "$(date +%Y-%m-%dT%H:%M:%S)" "$a" "$h" "${event:--}" \
+  now_ms  # date has no %N on macOS: format whole seconds, then add the ms from now_ms
+  i=$((now / 1000))
+  ts=$(date -d "@$i" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -r "$i" +%Y-%m-%dT%H:%M:%S)
+  l=$(printf '%s.%03d\t%s\t%s\t%s\t%s\t%s%s' "$ts" $((now % 1000)) "$a" "$h" "${event:--}" \
     "${keys[0]:-${name:--}}" "$outcome" "$t")
   echo "$l" >&2
   # shortcut: one rotated copy (log.1), checked per hook; fine at this size
@@ -175,20 +189,13 @@ while read -r h e; do
 done < "$here/events.map"
 [ -n "$event" ] || [ "$cmd" = preview ] || { outcome=skipped:no-event; exit 0; }
 
-# clock: sets now (ms); EPOCHREALTIME is bash 5, perl covers stock macOS bash 3.2
-now_ms() {
-  if [ -n "${EPOCHREALTIME:-}" ]; then
-    local t=$EPOCHREALTIME f
-    f=${t#*[.,]}000
-    now=$((${t%%[.,]*} * 1000 + 10#${f:0:3}))
-  else
-    now=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
-  fi
-}
-
 # burst guard (tool events only): lock, then a player still playing, then min gap
 state=${TMPDIR:-/tmp}/hooktune-$UID/state
-case $event in tool-*)
+# a state dir that is a symlink or not ours (shared /tmp): skip the guard and the state file, silently
+unsafe=
+mkdir -p "${state%/*}" 2>/dev/null
+{ [ -L "${state%/*}" ] || [ ! -O "${state%/*}" ]; } && { unsafe=1; state=/dev/null; }
+[ -n "$unsafe" ] || case $event in tool-*)
   lock=${state%/*}/lock
   mkdir -p "${lock%/*}"
   if ! mkdir "$lock" 2>/dev/null; then
@@ -354,5 +361,5 @@ mkdir -p "${state%/*}"
   wait "$p"; kill "$t"
 ) </dev/null >/dev/null 2>&1 &
 # the state names the player before the lock is released
-i=0; while [ ! -s "$state" ] && [ $((i += 1)) -lt 5000 ]; do :; done
+i=0; while [ -z "$unsafe" ] && [ ! -s "$state" ] && [ $((i += 1)) -lt 5000 ]; do :; done
 exit 0

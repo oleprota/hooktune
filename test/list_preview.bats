@@ -59,3 +59,11 @@ setup() { setup_env; fake_player afplay; }
   [ "$output" = "(pack)"$'\n'"  default.wav"$'\n'"stop"$'\n'"  01_a.wav"$'\n'"  02_b.wav" ]
   sleep 0.5; [ "$(wc -l < "$PLAYLOG")" -eq 3 ]
 }
+
+@test "preview skips cues whose folder holds a MUTE file" {
+  touch_files "$USERPACKS/birdie/stop" 01_a.wav
+  touch_files "$USERPACKS/birdie/prompt" 01_b.wav MUTE
+  run ht preview
+  [ "$output" = "stop"$'\n'"  01_a.wav" ]
+  sleep 0.5; [ "$(wc -l < "$PLAYLOG")" -eq 1 ]
+}

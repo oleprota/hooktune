@@ -16,7 +16,7 @@ field() { tail -n 1 "$LOG" | cut -f "$1"; }
   [ "$(field 2)" = claude ]; [ "$(field 3)" = PreToolUse ]; [ "$(field 4)" = tool-start ]
   [ "$(field 5)" = bash ]; [ "$(field 6)" = played ]
   [ "$(field 7)" = birdie/tool-start/shell/01.wav ]; [[ "$(field 8)" == vol=0.* ]]
-  [[ "$(field 1)" =~ ^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:]+ ]]
+  [[ "$(field 1)" =~ ^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$ ]]
   [ "$(cat "$ERR")" = "$(cat "$LOG")" ]
 }
 

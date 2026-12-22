@@ -58,8 +58,8 @@ fi
 hooks=$("$share/hooktune" install)
 
 # one Birdie chirp
-chirp=$(find "$share/packs/birdie" -name '*.wav' 2>/dev/null | sort | head -n 1)
-if [ -n "$player" ] && [ -n "$chirp" ]; then
+chirp=$share/packs/birdie/tool-end/01_chip_chip.wav
+if [ -n "$player" ] && [ -f "$chirp" ]; then
   case $player in
     ffplay) "$player" -nodisp -autoexit -volume 70 "$chirp" >/dev/null 2>&1 || true ;;
     *) "$player" "$chirp" >/dev/null 2>&1 || true ;;
