@@ -228,7 +228,7 @@ played_vols() { sleep 0.5; awk '{print $NF}' "$PLAYLOG" | sort -u | tr '\n' ' ';
 @test "state dir that is a symlink or not ours: guard skipped, sound still plays, nothing written through it" {
   mkdir -p "$BATS_TEST_TMPDIR/elsewhere"
   ln -s "$BATS_TEST_TMPDIR/elsewhere" "$TMPDIR/hooktune-$UID"
-  export HOOKTUNE_MIN_GAP_MS=100000
+  fake_player afplay; export HOOKTUNE_MIN_GAP_MS=100000
   touch_files "$USERPACKS/birdie/tool-start" 01.wav
   for i in 1 2; do echo '{}' | ht play --agent claude --hook PreToolUse; done
   sleep 0.5
