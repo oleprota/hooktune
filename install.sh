@@ -19,7 +19,7 @@ fi
 # new shipped list: the script, its data files, every built-in pack file
 mkdir -p "$share" "$bin"
 new=$(mktemp); trap 'rm -f "$new"; [ -z "${tmp:-}" ] || rm -rf "$tmp"' EXIT
-( cd "$src" && { printf '%s\n' hooktune events.map tools.map hooks.sh; [ -d packs ] && find packs -type f; } | sort ) > "$new"
+( cd "$src" && { printf '%s\n' hooktune events.map tools.map hooks.sh doctor.sh; [ -d packs ] && find packs -type f; } | sort ) > "$new"
 
 # prune: on the old list, not on the new one
 if [ -f "$share/shipped" ]; then

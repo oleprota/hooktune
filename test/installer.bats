@@ -6,7 +6,7 @@ setup() {
   # a local "checkout" with a fixture pack; install.sh never touches the network when HOOKTUNE_SRC is set
   SRC="$BATS_TEST_TMPDIR/src"
   mkdir -p "$SRC"
-  cp "$ROOT/install.sh" "$ROOT/hooktune" "$ROOT/events.map" "$ROOT/tools.map" "$ROOT/hooks.sh" "$SRC/"
+  cp "$ROOT/install.sh" "$ROOT/hooktune" "$ROOT/events.map" "$ROOT/tools.map" "$ROOT/hooks.sh" "$ROOT/doctor.sh" "$SRC/"
   touch_files "$SRC/packs/birdie/tool-start" 01_a.wav 02_b.wav
   touch_files "$SRC/packs/birdie/tool-end" 01_chip_chip.wav
   touch_files "$SRC/packs/birdie/compact" 01_warble.wav
@@ -27,7 +27,7 @@ inst() {
 @test "fresh install: script, data files, packs, link, config, hooks, chirp" {
   run inst
   [ "$status" -eq 0 ]
-  for f in hooktune events.map tools.map hooks.sh packs/birdie/tool-start/01_a.wav shipped; do [ -e "$D/$f" ]; done
+  for f in hooktune events.map tools.map hooks.sh doctor.sh packs/birdie/tool-start/01_a.wav shipped; do [ -e "$D/$f" ]; done
   [ -x "$D/hooktune" ]
   [ "$(readlink "$HOME/.local/bin/hooktune")" = "$D/hooktune" ]
   grep -qx 'pack=birdie' "$HOME/.hooktune/config"
@@ -38,6 +38,13 @@ inst() {
   [[ "$output" == *"hooktune uninstall"* ]]
   # Codex trust step is last
   [[ "${lines[${#lines[@]}-1]}" == *"unless"* || "${lines[${#lines[@]}-1]}" == *"skips them"* ]]
+}
+
+@test "the installed copy can run hooktune doctor" {
+  inst
+  run "$HOME/.local/bin/hooktune" doctor
+  [[ "$output" != *"No such file"* ]]
+  [[ "$output" == *"player"* ]]
 }
 
 @test "player detection saves the first installed one" {
