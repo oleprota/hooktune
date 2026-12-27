@@ -17,3 +17,11 @@ Learned from the approved Birdie sounds (`recipes/birdie_recipe.py`, ported into
 - **Randomness** only with a fixed seed, re-created per take, so every pitch twin is the same song.
 - **Frequency range:** twin fundamentals stay within 40–5200 Hz (`F_MIN`, `F_MAX` in `render.py`); twins that would leave it are pulled back to the edge. Base takes are the approved sounds and stay as written.
 - **Robot is Birdie's antithesis:** low fundamentals (45–220 Hz), mostly square waves with harmonics up to ~3.5 kHz (a bit harsh: the buzz is what carries a 60 Hz tone on laptop speakers), fast 2 ms attack, short envelopes. A first warm, band-limited draft (harmonics up to ~1.5 kHz, 90–450 Hz) was too soft and bland.
+- **Tūī is a draft, modelled on a recording** (a quarrel, 24 s; the recording is not in the repo and nothing is sampled from it). `TUI_CALLS` in `render.py` copies 16 measured calls; `TUI` arranges them into takes. What the measurements taught:
+  - The bird is low: bells at 857, 1027, 1824 and 2715 Hz. The bell colour is the third harmonic speaking about 30 ms before the fundamental swells, not a sharp attack.
+  - Two voices: a bark is 935 Hz and 667 Hz driven into each other (sum tones, 268 Hz beat), a growl is 576 and 683 Hz side by side (107 Hz beat). `rub` makes the first, two `voice` calls the second.
+  - Creaks are clicks about 39 a second, each ringing 0.9, 2.5, 5 and 7.5 kHz; coughs are the same idea at about 47 a second.
+  - Dry synthesis looks wrong next to a field recording: `room` adds a short noisy tail. In takes it is much shorter.
+  - Families: `tool-start` is a struck bell that holds or climbs, `tool-end` a click, knock or fall, `tool-fail` barks and coughs, `permission` a sung phrase that ends in a creak, `stop` the same phrase coming to rest on a low bell, `compact` wings and muttering.
+- **Equal peaks are not equal loudness.** At the same peak, clicks and coughs measure up to 10 dB(A) quieter than bells. Flatten their spikes (`press`), and let bells sit up to 1 dB lower.
+- **Copying a recording:** compare spectrograms side by side after every change, and check that each recorded call is closest to its own copy, not to another one.

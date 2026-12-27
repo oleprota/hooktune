@@ -38,6 +38,15 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
+@test "render tui writes WAVs that meet the audio guidelines, the same bytes every time" {
+  run "$ROOT/synth/render" tui "$BATS_TEST_TMPDIR/out"
+  [ "$status" -eq 0 ]
+  run "$PY" -I "$ROOT/synth/check" "$BATS_TEST_TMPDIR/out"
+  [ "$status" -eq 0 ]
+  "$ROOT/synth/render" tui "$BATS_TEST_TMPDIR/again" >/dev/null
+  diff -r "$BATS_TEST_TMPDIR/out" "$BATS_TEST_TMPDIR/again"
+}
+
 @test "shipped packs/robot meets the audio guidelines" {
   [ -d "$ROOT/packs/robot" ] || skip "packs/robot not committed yet"
   run "$PY" -I "$ROOT/synth/check" "$ROOT/packs/robot"
@@ -56,11 +65,11 @@ setup() {
 @test "every rendered twin stays inside the frequency range" {
   run "$PY" -I -c '
 import sys; sys.path.insert(0, sys.argv[1]); import render as r
-for recipe in (r.RECIPE, r.ROBOT):
+for recipe in (r.RECIPE, r.ROBOT, r.TUI):
     for takes in recipe.values():
         for _, b, *keep in takes:
             for k in (r.PITCH[v] for v in (keep[0] if keep else r.ALL) if v):  # twins; base takes stay as approved
-                r.fit(b, k); f = [x for c in r.SEEN for x in (c.min(), c.max())]
+                r.fit(b, k); f = [r.F_MIN] + [x for c in r.SEEN for x in (c.min(), c.max())]  # F_MIN: noise-only takes report no fundamental
                 assert r.F_MIN - 1 <= min(f) and max(f) <= r.F_MAX + 1, (min(f), max(f))
 ' "$ROOT/synth"
   [ "$status" -eq 0 ]
