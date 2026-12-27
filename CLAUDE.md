@@ -11,3 +11,7 @@ Default five: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`
 ### Domain docs
 
 Single-context: `GLOSSARY.md` + `docs/adr/` at repo root. See `docs/agents/domain.md`.
+
+## Home repo
+
+Before adding a library or tool, check the toolbox in `oleprota/home` (locally `~/home`): `toolbox/`, rules in `skills/toolbox/SKILL.md`.
