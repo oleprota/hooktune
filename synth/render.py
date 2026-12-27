@@ -149,15 +149,36 @@ def curve(pts, n, log=False):
 def lin(dbs): return 10 ** (dbs / 20)
 
 class Tui:
-    """The instrument at pitch k: every frequency is scaled, times are not. All noise comes from one seed per take."""
-    def __init__(self, k, seed): self.k, self.r = k, np.random.default_rng(seed)
+    """The instrument at pitch k: every frequency is scaled, times are not. All noise comes from one seed per take.
+    life: how alive the tones are (0 = clean sines, 1 = as measured on the recorded bells): breath, jitter, shimmer."""
+    def __init__(self, k, seed, life=0, throat=None):
+        self.k, self.throat = k, throat or k  # throat: pitch of clicks and air, which can stay put while the voices move
+        self.r, self.life, self.lr = np.random.default_rng(seed), life, np.random.default_rng(seed + 100)
 
-    def voice(self, ms, f, levels, shake=0):
+    def drift(self, n, hz):
+        """A smooth random curve, mean 0, spread 1, moving up to about hz times a second."""
+        m = int(n * 2 * hz / SR) + 3; return np.interp(np.arange(n), np.arange(m) * SR / (2 * hz), self.lr.normal(size=m)) * 1.2
+
+    def alive(self, ph, levels, n, shaky):
+        """The partials as the bird sings them: each starts up to 5 ms late and flickers by itself (about 2 to 3 dB), and each
+        carries breath, noise some 200 Hz wide round the partial, that puffs at the onset and is mostly gone in 100 ms."""
+        y = 0; t = np.arange(n) * 1000 / SR; puff = .1 + np.exp(-t / 34); wide = lambda hz: self.drift(n, hz) + 1j * self.drift(n, hz)
+        for h, l in levels.items():
+            late = self.lr.uniform(0, 5) if h != 1 else 0; weak = min(1, (1800 / (h * np.median(np.diff(ph)) * SR / 2 / np.pi)) ** .5) if h == 1 else 1
+            a = lin(curve([(m + late * (i < len(l) - 1), d) for i, (m, d) in enumerate(l)] if not np.isscalar(l) else l, n))
+            y = y + a * lin(4 * shaky * min(self.life, 1) * self.drift(n, 60)) * np.sin(h * ph)
+            y = y + a * puff * weak * self.life * ((.3 * wide(190) + .12 * wide(900)) * np.exp(1j * h * ph)).imag
+        return y
+
+    def voice(self, ms, f, levels, shake=0, shaky=1):
         """One side of the syrinx: a gliding tone f with its own level curve per harmonic {1: [...], 3: [...]}.
-        shake: random pitch jitter (fraction), for a hoarse note."""
+        shake: random pitch jitter (fraction), for a hoarse note.
+        shaky: how much of life's jitter and shimmer it gets; the long whistle and the hums are far steadier than the bells."""
         n = int(ms * SR / 1000); f = curve(f, n, True) * self.k
         if shake: f = f * (1 + shake * np.interp(np.arange(n), np.arange(0, n + 90, 90), self.r.normal(size=len(range(0, n + 90, 90)))))
+        if self.life: f = f * 2 ** (18 * shaky * min(self.life, 1) * self.drift(n, 35) / 1200)
         SEEN.append(f); ph = 2 * np.pi * np.cumsum(f) / SR
+        if self.life: return self.alive(ph, levels, n, shaky)
         return sum(lin(curve(l, n)) * np.sin(h * ph) for h, l in levels.items())
 
     def rub(self, ms, fa, fb, mix, level, shake=.004):
@@ -170,7 +191,7 @@ class Tui:
     def air(self, ms, bands, level):
         """Noise with resonances [(Hz, width Hz, dB)]: coughs, breath, wings."""
         n = int(ms * SR / 1000); f = np.fft.rfftfreq(n, 1 / SR)
-        shape = sum(lin(d) * np.exp(-.5 * ((f - c * self.k) / (w * self.k)) ** 2) for c, w, d in bands)
+        shape = sum(lin(d) * np.exp(-.5 * ((f - c * self.throat) / (w * self.throat)) ** 2) for c, w, d in bands)
         y = np.fft.irfft(np.fft.rfft(self.r.normal(size=n)) * shape, n)
         return lin(curve(level, n)) * y / (np.sqrt((y ** 2).mean()) + 1e-9) * .35
 
@@ -180,7 +201,7 @@ class Tui:
         for t0 in at:
             i = int(t0 * SR / 1000); t = np.arange(n - i) / SR
             for f, d, a in rings:
-                g = f * self.k * (1 + (up - 1) * np.minimum(1, t * 1000 / d))
+                g = f * self.throat * (1 + (up - 1) * np.minimum(1, t * 1000 / d))
                 y[i:] += amp[min(i, n - 1)] * lin(a) * np.minimum(1, t / .0004) * np.exp(-t * 1000 / d) * np.sin(2 * np.pi * np.cumsum(g) / SR + self.r.uniform(0, 6.28))
         return y
 
@@ -216,7 +237,7 @@ def strike(v, ms=165, click=0):  # 9.45 and 3.18: 857 Hz bell; the third harmoni
 def hums(v):  # 2.47 to 2.90: one low tone in pulses, its third harmonic opening and closing on top
     return soft(v.voice(430, 858, {1: [(0, -40), (20, -8), (40, -5), (65, -8), (90, -14), (120, -7), (140, -5), (175, -9), (200, -7), (240, -6), (270, -13), (292, -11), (310, -2), (330, 0), (360, -2), (400, -7), (412, -22), (430, -45)],
                                   2: [(0, -60), (200, -36), (400, -34), (430, -60)],
-                                  3: [(0, -34), (40, -24), (90, -34), (170, -36), (198, -16), (215, -3), (245, -4), (265, -10), (292, -22), (312, -13), (340, -13), (365, -22), (380, -38), (430, -60)]}))
+                                  3: [(0, -34), (40, -24), (90, -34), (170, -36), (198, -16), (215, -3), (245, -4), (265, -10), (292, -22), (312, -13), (340, -13), (365, -22), (380, -38), (430, -60)]}, shaky=.35))
 
 def tick(v): return lay((0, v.knocks(45, [0], [(7600, 5, -5), (8300, 12, -8), (4400, 8, -18), (2900, 3, -14)])),
                         (2, v.air(70, [(8150, 260, 0), (4450, 200, -12)], [(0, -14), (12, -12), (45, -16), (70, -42)])))  # 4.485: a click ringing near 8 kHz
@@ -229,7 +250,7 @@ def slump(v, hold=190):  # 5.08 to 5.36: a long 1027 Hz whistle that slumps at t
     e = 25 + hold
     f = [(0, 1030), (e, 1030), (e + 14, 940), (e + 35, 770), (e + 90, 610)]
     return soft(lay((0, v.voice(e + 90, f, {1: [(0, -30), (18, -3), (40, 0), (e, 0), (e + 14, -3), (e + 35, -9), (e + 60, -20), (e + 90, -36)], 2: [(0, -50), (30, -28), (e, -30), (e + 30, -40)],
-                                           3: [(0, -50), (40, -28), (e, -24), (e + 10, -14), (e + 25, -14), (e + 60, -32), (e + 90, -50)], 5: [(0, -50), (30, -24), (e, -15), (e + 25, -16), (e + 60, -32), (e + 90, -50)]})),
+                                           3: [(0, -50), (40, -28), (e, -24), (e + 10, -14), (e + 25, -14), (e + 60, -32), (e + 90, -50)], 5: [(0, -50), (30, -24), (e, -15), (e + 25, -16), (e + 60, -32), (e + 90, -50)]}, shaky=.1)),
                     (e, v.air(80, [(2500, 350, 0), (4500, 450, -3)], [(0, -40), (14, -14), (40, -20), (80, -45)]))))
 
 def melody(v, trill=1.0):  # 5.59 to 6.07: a climb of 879, 1214, 1604 Hz, each note led by a different overtone;
@@ -315,11 +336,12 @@ def warm(v, y):
     """For takes: bend down everything above about 5 kHz (the recorded clicks ring at 8 kHz, which tires the ear)."""
     f = np.fft.rfftfreq(len(y), 1 / SR); return np.fft.irfft(np.fft.rfft(y) * lin(-20 / (1 + (5400 / np.maximum(f, 1)) ** 6)), len(y))
 
-def T(build, level=None, press=0, seed=3):
+def T(build, level=None, press=0, seed=3, life=0, throat=None):
     """Wrap a builder(v) where v is the Tui at pitch k. A hint of room, then padding. press flattens the spikes of clicky
-    takes (tanh drive), because at equal peaks a click is some 10 dB quieter to the ear than a bell; level: the take's own dBFS."""
+    takes (tanh drive), because at equal peaks a click is some 10 dB quieter to the ear than a bell; level: the take's own dBFS.
+    life: see Tui. throat: how much of a twin's shift the clicks and air follow (default all of it, 0 = none)."""
     def at(k):
-        v = Tui(k, seed); out = build(v); y, lvl = out if isinstance(out, tuple) else (out, level)
+        v = Tui(k, seed, life, None if throat is None else k ** throat); out = build(v); y, lvl = out if isinstance(out, tuple) else (out, level)
         y = soft(warm(v, room(v, y, -16, 10)), 1)
         if press: y = np.tanh(press * y / np.abs(y).max())
         y = pad(y)
@@ -344,11 +366,9 @@ def like(y, ref):
 
 TUI = {
   # starts: a struck bell, holding or climbing
-  "tool-start": [("clink",        T(lambda v: strike(v, click=1), -9.5)),
-                 ("click_bell",   T(lambda v: lay((0, gain(tick(v), -3)), (45, bell(v, 150, 1028, -5))), -9.9)),
+  "tool-start": [("clink",        T(lambda v: strike(v, click=1), -9.5), ("_low",)),
+                 ("click_bell",   T(lambda v: lay((0, gain(tick(v), -3)), (45, bell(v, 150, 1028, -5))), -9.9), NL),
                  ("yelp_ting",    T(lambda v: yelp(v)[:int(.19 * SR)])),
-                 ("fifth_up",     T(lambda v: lay((0, bell(v, 85, 1824, -30, 2)), (62, gain(bell(v, 125, 2715, -28, 2), -1))), -9.9)),
-                 ("climb",        T(lambda v: lay((0, bell(v, 75, 879, -3)), (52, bell(v, 70, 1214, -4)), (104, bell(v, 90, 1604, -6, 2))), -9.5)),
                  ("opening_bell", T(lambda v: v.voice(195, 858, {1: [(0, -40), (15, -5), (55, -4), (75, -9), (100, -4), (140, -3), (195, -40)], 3: [(0, -40), (20, -26), (62, -24), (88, -3), (125, -2), (150, -12), (195, -45)]}), -9.9)),
                  ("chirps_over_hum", T(lambda v: lay((0, gain(chirps(v), -2)), (0, gain(bell(v, 200, 857, -40), -5))), -8.5, press=1.5)),
                  ("swoop_up",     T(lambda v: lay((0, v.voice(150, [(0, 2150), (20, 2300), (55, 3700), (70, 4050), (150, 4150)], {1: [(0, -36), (15, -10), (40, -6), (62, 0), (85, -1), (110, -9), (150, -40)]}, .003)),
@@ -357,29 +377,69 @@ TUI = {
   "tool-end":   [("tok_glug",     T(lambda v: tok(v), -8.5, press=2.5)),
                  ("fifth_down",   T(lambda v: fifth(v, 200), -9.9)),
                  ("two_swoops",   T(swoops, -9, press=1.3)),
-                 ("slump",        T(lambda v: slump(v, 60), -9.9)),
-                 ("little_creak", T(lambda v: lay((0, rattle(v, 5)), (10, gain(v.voice(140, [(0, 900), (140, 640)], {1: [(0, -40), (15, -6), (90, -8), (140, -40)]}), -6))), -8.5, press=3)),
-                 ("throat_clear", T(lambda v: cough(v, 3), -8.5, press=3)),
+                 ("slump",        T(lambda v: slump(v, 60), -9.9), NL),
+                 ("little_creak", T(lambda v: lay((0, rattle(v, 5)), (10, gain(v.voice(140, [(0, 900), (140, 640)], {1: [(0, -40), (15, -6), (90, -8), (140, -40)]}), -6))), -8.5, press=3), ("",)),
+                 ("throat_clear", T(lambda v: cough(v, 3), -8.5, press=3), ("",)),
                  ("low_dive",     T(lambda v: lay((0, v.voice(150, [(0, 3900), (18, 3850), (40, 2850), (55, 2680), (150, 2640)], {1: [(0, -30), (8, -8), (20, -3), (32, -5), (48, -1), (62, 0), (90, -6), (150, -38)]})),
-                                                  (60, gain(bell(v, 110, 880, -40), -5))), -9.9)),
+                                                  (60, gain(bell(v, 110, 880, -40), -5))), -9.9), NL),
                  ("knock_knock",  T(lambda v: lay((0, tok(v, False)), (85, gain(v.knocks(60, [0], [(2190, 13, -8), (660, 16, -4), (6000, 3, -8)]), 0))), -8.5, press=3))],
   # fails: the two voices grate on each other
-  "tool-fail":  [("bark",         T(lambda v: bark(v, 230), press=1.5)),
-                 ("double_cough", T(lambda v: lay((0, cough(v)), (190, gain(cough(v, 5), -1))), press=3)),
+  "tool-fail":  [("bark",         T(lambda v: bark(v, 230), press=1.5), ("",)),
+                 ("double_cough", T(lambda v: lay((0, cough(v)), (190, gain(cough(v, 5), -1))), press=3), ("", "_high")),
                  ("grumble",      T(lambda v: grumble(v, 370), press=1.5)),
-                 ("wheeze_slump", T(lambda v: lay((0, buzz(v, 170)), (165, slump(v, 40)))))],
+                 ("wheeze_slump", T(lambda v: lay((0, buzz(v, 170)), (165, slump(v, 40)))), NL)],
   # permission: a whole sung phrase that ends in a creak, like a question
   "permission": [("phrase_creak",  T(phrase_creak), NL),
                  ("strikes_creak", T(strikes_creak), NL)],
   # compact: busy, quiet: wings and muttering
-  "compact":    [("wings_mutter", T(lambda v: lay((0, wings(v)), (180, gain(swoops(v), -6)), (430, gain(cough(v), -3)), (700, gain(chirps(v), -7)), (980, gain(swoops(v), -4))), press=1.5), NL),
-                 ("mutter",       T(lambda v: lay((0, gain(dive(v, 5000), -8)), (190, swoops(v)), (380, gain(buzz(v), -3)), (640, gain(tick(v), -8)), (800, gain(chirps(v), -2)), (1040, gain(hums(v), -4)))), NL)],
+  "compact":    [("mutter",       T(lambda v: lay((0, gain(dive(v, 5000), -8)), (190, swoops(v)), (380, gain(buzz(v), -3)), (640, gain(tick(v), -8)), (800, gain(chirps(v), -2)), (1040, gain(hums(v), -4)))), NL)],
   # stop: permission's phrase, but it comes to rest on a low bell instead of the creak
-  "stop":       [("phrase_rest",  T(lambda v: like(lay((0, phrase(v)), (900, gain(strike(v, 330), -2))), phrase_creak(v))), NL),
+  "stop":       [("phrase_rest",  T(lambda v: like(lay((0, phrase(v)), (900, gain(strike(v, 330), -2))), phrase_creak(v))), ("",)),
                  ("climb_rest",   T(lambda v: like(lay((0, melody(v, 0)), (520, strike(v)), (720, gain(strike(v, 330), -3))), strikes_creak(v))), NL)],
 }
 TUI_DB = {"tool-start": -9.0, "tool-end": -9.5, "tool-fail": -8.0, "permission": -4.5, "compact": -8.0, "stop": -5.5}
 TUI_DEFAULT = (T(lambda v: strike(v, 110)), -11.0)  # one soft clink
+
+# --- Tūī, second pass: drafts waiting for the owner's ear, not part of the pack. Bells come with two amounts of life ---
+def ring(v, ms, f, top, h=3):
+    """bell with the faint upper partials the recorded notes have; without them a bell is an organ pipe."""
+    up = lambda d: [(0, -50), (7, d), (ms * .4, d - 4), (ms, -55)]
+    return lay((0, v.voice(ms, [(0, f * 1.02), (12, f)], {1: [(0, -40), (9, -6), (ms * .35, 0), (ms * .5, -5), (ms * .65, -1), (ms * .8, -9), (ms, -42)],
+        h: [(0, -40), (5, top + 2), (ms * .3, top + 1), (ms * .55, top - 8), (ms, -45)], h + 1: up(top - 14), h + 2: up(top - 10), h + 3: up(top - 18)})))
+
+def fifth_up(v):  # the two voices overlap as in the recording, only in the other order
+    return lay((0, v.voice(115, [(0, 1870), (15, 1840), (35, 1824)], {.5: [(0, -40), (12, -16), (40, -24), (115, -45)], 1: [(0, -45), (8, -10), (22, -2), (50, 0), (70, -8), (115, -40)], 2: [(0, -60), (15, -22), (60, -34), (115, -60)]})),
+               (58, v.voice(135, [(0, 2790), (12, 2740), (35, 2710)], {1: [(0, -50), (8, -8), (18, -1), (45, -2), (58, -9), (70, -4), (95, -16), (135, -45)], 2: [(0, -60), (12, -22), (70, -32), (135, -60)]})))
+
+def climb(v):  # 5.59: the measured overtones lead each note, spacing a little uneven
+    return lay((0, v.voice(75, [(0, 895), (15, 879)], {1: [(0, -40), (9, -9), (40, -5), (75, -38)], 3: [(0, -40), (6, -7), (35, -5), (75, -38)], 4: [(0, -50), (25, -20), (75, -50)], 5: [(0, -40), (6, -8), (30, -3), (75, -38)]})),
+               (56, v.voice(68, [(0, 1230), (12, 1214)], {1: [(0, -40), (9, -10), (68, -38)], 3: [(0, -40), (7, -5), (30, -2), (68, -38)], 5: [(0, -60), (20, -24), (68, -50)]})),
+               (105, v.voice(98, [(0, 1625), (15, 1604)], {1: [(0, -40), (9, -7), (35, 0), (60, -5), (98, -38)], 2: [(0, -40), (8, -14), (40, -6), (65, -7), (98, -38)], 3: [(0, -50), (10, -24), (98, -50)]})))
+
+def flurry(v, beats, rate=21.7):
+    """Single wing strokes instead of a steady whirr: uneven in time and strength, brightest in the middle of a burst."""
+    parts = []
+    for i in range(beats):
+        g = -14 * abs(i - beats * .4) / beats - v.r.uniform(0, 5); d = v.r.uniform(26, 38)
+        parts.append((i * 1000 / rate + v.r.uniform(0, 9), v.air(d + 18, [(480, 260, 0), (1250, 500, -5), (2600, 900, -13)], [(0, -34), (d * .45, g), (d, g - 12), (d + 18, -44)])))
+    return lay(*parts)
+
+BELLS = {  # name: (cue, builder, level)
+  "clink": ("tool-start", lambda v: strike(v, click=1), -9.5), "fifth_up": ("tool-start", fifth_up, -9.9), "climb": ("tool-start", climb, -9.5),
+  "phrase_rest": ("stop", lambda v: like(lay((0, phrase(v)), (900, gain(strike(v, 330), -2))), phrase_creak(v)), None),
+  # breathy versions of bells that are already in the pack
+  "click_bell": ("tool-start", lambda v: lay((0, gain(tick(v), -3)), (45, ring(v, 150, 1028, -5))), -9.9), "yelp_ting": ("tool-start", lambda v: yelp(v)[:int(.19 * SR)], -9),
+  "opening_bell": ("tool-start", lambda v: v.voice(195, 858, {1: [(0, -40), (15, -5), (55, -4), (75, -9), (100, -4), (140, -3), (195, -40)], 2: [(0, -50), (60, -30), (195, -50)], 3: [(0, -40), (20, -26), (62, -24), (88, -3), (125, -2), (150, -12), (195, -45)], 5: [(0, -50), (88, -24), (195, -50)]}), -9.9),
+  "fifth_down": ("tool-end", lambda v: fifth(v, 200), -9.9), "phrase_creak": ("permission", phrase_creak, None), "strikes_creak": ("permission", strikes_creak, None),
+  "climb_rest": ("stop", lambda v: like(lay((0, melody(v, 0)), (520, strike(v)), (720, gain(strike(v, 330), -3))), strikes_creak(v)), None)}
+TUI2 = {cue: [(f"{n}_{word}", T(b, lvl and -8.3, press=1.3 if lvl else 1.8, life=life), NL) for n, (c, b, lvl) in BELLS.items() if c == cue for word, life in (("light", 1), ("clear", 2))]
+        for cue in ("tool-start", "tool-end", "permission", "stop")}
+# Low twins of throat sounds failed because the whole throat sank with the voice. Here the resonances stay (almost) where they are.
+TUI2["tool-end"] += [("little_creak_new", T(lambda v: lay((0, rattle(v, 4, 31)), (10, gain(v.voice(140, [(0, 900), (140, 640)], {1: [(0, -40), (15, -6), (90, -8), (140, -40)]}), -6))), -8.5, press=3, life=1, throat=.2), ("_low",)),
+                     ("throat_clear_new", T(lambda v: lay((0, cough(v, 3)), (4, gain(v.voice(85, [(0, 760), (85, 520)], {1: [(0, -40), (12, -8), (50, -10), (85, -40)], 2: [(0, -40), (12, -16), (85, -45)]}), -5))), -8.5, press=2.5, life=1, throat=.2), ("_low",))]
+TUI2["tool-fail"] = [("bark_new", T(lambda v: bark(v, 230), press=1.5, life=1, throat=.2), ("_low",)),
+                     ("double_cough_new", T(lambda v: lay((0, cough(v)), (190, gain(cough(v, 5), -1)), (195, gain(v.voice(150, [(0, 780), (150, 430)], {1: [(0, -40), (15, -9), (100, -11), (150, -40)], 2: [(0, -45), (15, -17), (150, -50)]}), -5))), press=2.5, life=1, throat=.2), ("_low",))]
+TUI2["compact"] = [("wings_mutter_new", T(lambda v: lay((0, gain(flurry(v, 7), 2)), (270, swoops(v)), (470, gain(buzz(v, 150), -4)), (640, gain(flurry(v, 5), 0)), (860, gain(chirps(v), -3)), (1080, gain(hums(v), -4))), press=1.3, life=1), NL)]
 
 def fit(build, k):
     """Build at pitch k; if a twin's fundamental leaves [F_MIN, F_MAX], rebuild pulled back to the edge.
@@ -405,7 +465,8 @@ def render(recipe, out, peaks=None, default=None):
         write(out / "default.wav", finish(fit(default[0], 1), default[1]))
 
 PACKS = {"birdie": lambda out: render(RECIPE, out, BIRDIE_DB, BIRDIE_DEFAULT), "robot": lambda out: render(ROBOT, out, ROBOT_DB, ROBOT_DEFAULT),
-         "tui": lambda out: render(TUI, out, TUI_DB, TUI_DEFAULT)}
+         "tui": lambda out: render(TUI, out, TUI_DB, TUI_DEFAULT),
+         "tui-pass2": lambda out: render(TUI2, out, TUI_DB)}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in PACKS:

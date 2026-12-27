@@ -53,6 +53,11 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
+@test "shipped packs/tui meets the audio guidelines" {
+  run "$PY" -I "$ROOT/synth/check" "$ROOT/packs/tui"
+  [ "$status" -eq 0 ]
+}
+
 @test "twins sit right after their original" {
   "$ROOT/synth/render" birdie "$BATS_TEST_TMPDIR/out" >/dev/null
   run ls "$BATS_TEST_TMPDIR/out/tool-fail"
@@ -65,7 +70,7 @@ setup() {
 @test "every rendered twin stays inside the frequency range" {
   run "$PY" -I -c '
 import sys; sys.path.insert(0, sys.argv[1]); import render as r
-for recipe in (r.RECIPE, r.ROBOT, r.TUI):
+for recipe in (r.RECIPE, r.ROBOT, r.TUI, r.TUI2):
     for takes in recipe.values():
         for _, b, *keep in takes:
             for k in (r.PITCH[v] for v in (keep[0] if keep else r.ALL) if v):  # twins; base takes stay as approved
